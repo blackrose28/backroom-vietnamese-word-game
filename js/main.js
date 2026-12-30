@@ -409,6 +409,7 @@ let state = "menu"; // menu | playing | quiz | won
 const player = { x: starts.player.x, z: starts.player.z, yaw: -Math.PI / 2, pitch: 0 };
 let keysCollected = 0;
 let stepAcc = 0; // distance since last footstep sound
+let heartPhase = 0;
 let elapsed = 0;
 let graceTimer = 0; // seconds the player cannot be caught
 let blackoutTimer = 14 + Math.random() * 14;
@@ -424,7 +425,7 @@ const els = {
   hud: $("hud"), keysCount: $("keys-count"), objective: $("objective"),
   timer: $("timer"), compassArrow: $("compass-arrow"), compassLabel: $("compass-label"),
   wordsCount: $("words-count"), toast: $("toast"), danger: $("danger"),
-  blackout: $("blackout"), touch: $("touch-controls"),
+  blackout: $("blackout"), touch: $("touch-controls"), heart: $("heart"),
   start: $("start-screen"), quiz: $("quiz-screen"), win: $("win-screen"),
 };
 
@@ -890,6 +891,16 @@ function frame() {
       }
     }
     audio.update(dt, nearest);
+    // Heart icon: beats faster, bigger and brighter as the nearest mob closes in.
+    {
+      const closeness = nearest < 20 ? 1 - Math.max(0, nearest) / 20 : 0;
+      const bpm = 55 + closeness * 105; // calm 55 -> panicked 160
+      heartPhase += (dt * bpm) / 60;
+      const pulse = Math.pow(Math.max(0, Math.sin(heartPhase * Math.PI * 2)), 3);
+      const scale = 1 + closeness * 0.25 + pulse * (0.18 + closeness * 0.4);
+      els.heart.style.transform = `scale(${scale.toFixed(3)})`;
+      els.heart.style.opacity = String(0.35 + closeness * 0.65);
+    }
     els.danger.style.opacity = String(
       nearest < 13 ? Math.min(0.9, (1 - nearest / 13) * (0.75 + Math.sin(t * 6) * 0.25)) : 0
     );

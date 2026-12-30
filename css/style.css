@@ -415,3 +415,15 @@ html, body {
   .dossier-entry { font-size: 12.5px; }
   #joystick { width: 108px; height: 108px; bottom: calc(34px + env(safe-area-inset-bottom)); }
 }
+
+#heart {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right));
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  font-size: 34px;
+  line-height: 1;
+  opacity: 0.35;
+  transform-origin: center;
+  filter: drop-shadow(0 0 6px rgba(255, 30, 30, 0.55));
+  will-change: transform, opacity;
+}

@@ -200,8 +200,10 @@ export class GameAudio {
 
   #heartbeat(intensity) {
     // lub-dub
-    this.#blip({ freq: 58, endFreq: 40, duration: 0.16, gain: 0.22 * intensity });
-    this.#blip({ freq: 52, endFreq: 38, duration: 0.14, gain: 0.17 * intensity, delay: 0.18 });
+    this.#blip({ freq: 118, endFreq: 72, type: "triangle", duration: 0.17, gain: 0.3 * intensity });
+    this.#blip({ freq: 236, endFreq: 150, duration: 0.12, gain: 0.12 * intensity });
+    this.#blip({ freq: 104, endFreq: 66, type: "triangle", duration: 0.15, gain: 0.23 * intensity, delay: 0.17 });
+    this.#blip({ freq: 208, endFreq: 140, duration: 0.1, gain: 0.09 * intensity, delay: 0.17 });
   }
 
   // Called every frame by the game loop.
