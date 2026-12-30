@@ -1,0 +1,101 @@
+# Level 0 — Escape the Backrooms
+
+A first-person [Backrooms](https://backrooms.fandom.com/wiki/Level_0) escape game
+built with [three.js](https://threejs.org/), made for a 7-year-old learning
+Vietnamese vocabulary. Plain static files — no build step, no npm.
+
+## The game
+
+You no-clipped into Level 0: dark yellow rooms, humming fluorescent lights,
+and things hunting you in the dark.
+
+- **Goal:** find **3 golden keys**, then reach the teal **EXIT** door.
+- **The catch:** four Backrooms entities hunt you, each behaving differently:
+  - **The Bacteria** — a twitching tangle of black wires, steady and relentless.
+  - **The Smiler** — pitch black; only glowing eyes and a grin. It moves in sudden stutter-steps.
+  - **The Hound** — fast quadruped that hunts by smell, but must stop to rest.
+  - **The Partygoer** — pale yellow with a fixed grin. It only moves when you look away.
+- **When one catches you**, a quiz card appears: a Vietnamese word in a short
+  sentence, with four possible meanings. Answer right and you break free —
+  the catcher is banished and the others are stunned for a few seconds.
+  Answer wrong and you get a hint and try again. There is no game over.
+- Everything is in **English except the quiz** — the Vietnamese word,
+  sentence, choices, and hint are the part to learn.
+- Words are grade-2 (lớp 2) level. Missed and unmastered words come back
+  more often; mastered words, escapes, and best time are saved in the
+  browser (`localStorage`).
+
+Scary atmosphere — flashlight, flickering lights, blackouts, heartbeat that
+speeds up as something nears — but no gore, and every entity is slower
+than the player.
+
+## Controls
+
+| Device | Move | Look | Run |
+| --- | --- | --- | --- |
+| iPad / phone | Left-thumb joystick | Drag on the right side of the screen | Push the joystick all the way |
+| Desktop | `WASD` or arrow keys | Drag the mouse | Hold `Shift` |
+
+The compass arrow at the top points to the nearest key (then to the EXIT).
+The 🔊 button mutes the synthesized soundscape.
+
+## Run it locally
+
+Any static file server works. From this folder:
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+> Opening `index.html` directly as a `file://` URL will **not** work —
+> the game uses ES modules, which browsers only load over HTTP(S).
+
+three.js is loaded from a CDN (pinned version, see the import map in
+`index.html`), so the first load needs an internet connection.
+
+## Deploy on GitHub Pages
+
+1. Push this repository to GitHub.
+2. In the repo, go to **Settings → Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**,
+   branch `main`, folder `/ (root)`, and save.
+4. After a minute the game is live at
+   `https://<your-username>.github.io/<repo-name>/` — open that link on
+   the iPad or phone and play. No build step is needed.
+
+## Add or change words
+
+All quiz content lives in [`js/words.js`](js/words.js). Each entry is:
+
+```js
+{
+  word: "dũng cảm",
+  sentence: "Chú lính cứu hỏa dũng cảm chạy vào ngôi nhà đang cháy để cứu em bé.",
+  choices: ["rất sợ hãi", "không sợ nguy hiểm", "chạy rất nhanh", "mặc áo màu đỏ"],
+  answer: 1, // index of the correct choice
+  hint: "Chú ấy biết nguy hiểm mà vẫn chạy vào.",
+}
+```
+
+Copy an entry, change the fields, and the new word joins the rotation.
+Keep sentences short and original, and make the wrong choices plausible
+but clearly different in meaning, so the child has to actually read.
+
+## Project layout
+
+```
+index.html      Page shell, HUD, start/quiz/win screens, three.js import map
+css/style.css   Layout, HUD, touch controls, film grain / vignette overlays
+js/main.js      Maze, rendering, controls, entity AI, quiz flow, progress
+js/entities.js  The four entity models (built from three.js primitives)
+js/words.js     Vietnamese word bank (edit this to add words)
+js/audio.js     Synthesized soundscape (WebAudio, no audio files)
+```
+
+## Notes
+
+- Progress is stored per-browser in `localStorage` under the key
+  `backrooms-vn-progress-v1`. Clearing site data resets it.
+- Sound starts only after the first tap (browser rule) and can be muted
+  with the 🔊 button.

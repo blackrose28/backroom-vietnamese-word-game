@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Level 0 — Escape the Backrooms</title>
+  <meta name="description" content="A Backrooms escape game where getting caught means learning a Vietnamese word." />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Atmosphere overlays -->
+  <div id="vignette"></div>
+  <div id="grain"></div>
+  <div id="danger"></div>
+  <div id="blackout"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-top">
+      <div id="keys" title="Golden keys">🗝️ <span id="keys-count">0 / 3</span></div>
+      <div id="objective">Find 3 golden keys</div>
+      <div id="timer">0:00</div>
+    </div>
+    <div id="compass-wrap">
+      <div id="compass-arrow">➤</div>
+      <div id="compass-label">key</div>
+    </div>
+    <div id="words-count">Words learned: 0</div>
+    <button id="mute-btn" aria-label="Mute sound">🔊</button>
+    <div id="toast" class="hidden"></div>
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch-controls" class="hidden">
+    <div id="joystick"><div id="joystick-knob"></div></div>
+    <div id="look-hint">drag to look</div>
+  </div>
+
+  <!-- Start screen -->
+  <div id="start-screen" class="overlay">
+    <div class="card">
+      <h1>LEVEL 0</h1>
+      <p class="subtitle">You no-clipped into the Backrooms.<br />
+      Find <strong>3 golden keys</strong>, reach the <strong>EXIT</strong> door, and don't get caught.</p>
+      <p class="subtitle small">If something catches you, it will ask you a Vietnamese word.
+      Answer right and you break free.</p>
+      <div id="dossier"></div>
+      <button id="start-btn" class="big-btn">Enter Level 0</button>
+      <p class="controls-note">Touch: left thumb moves, drag right side to look.<br />
+      Desktop: WASD to move, drag mouse to look, Shift to run.</p>
+      <p id="progress-note" class="controls-note"></p>
+    </div>
+  </div>
+
+  <!-- Quiz card (the only Vietnamese in the game) -->
+  <div id="quiz-screen" class="overlay hidden">
+    <div class="card quiz-card">
+      <h2 id="quiz-title">It caught you!</h2>
+      <p id="quiz-lore"></p>
+      <p class="quiz-instruction">Answer the word to break free:</p>
+      <div id="quiz-word"></div>
+      <p id="quiz-sentence"></p>
+      <div id="quiz-choices"></div>
+      <p id="quiz-hint" class="hidden"></p>
+      <p id="quiz-feedback"></p>
+    </div>
+  </div>
+
+  <!-- Win screen -->
+  <div id="win-screen" class="overlay hidden">
+    <div class="card">
+      <h1>YOU ESCAPED</h1>
+      <p class="subtitle">The EXIT door closes behind you. The hum fades away… for now.</p>
+      <div id="win-stats"></div>
+      <button id="again-btn" class="big-btn">Play again</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
