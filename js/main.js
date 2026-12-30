@@ -839,8 +839,9 @@ function frame() {
       const sin = Math.sin(player.yaw);
       const cos = Math.cos(player.yaw);
       // Forward is -Z in camera space; rotate input by yaw.
-      const wx = (moveX * cos - moveZ * sin) / (mag || 1);
-      const wz = (-moveX * sin - moveZ * cos) / (mag || 1);
+      // Camera forward is (-sin yaw, -cos yaw); W / joystick-up gives moveZ=-1.
+      const wx = (moveX * cos + moveZ * sin) / (mag || 1);
+      const wz = (-moveX * sin + moveZ * cos) / (mag || 1);
       moveWithCollision(player, wx * speed * dt, wz * speed * dt, 0.42);
     }
 
