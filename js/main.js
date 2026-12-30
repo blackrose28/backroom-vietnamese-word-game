@@ -1677,6 +1677,14 @@ $("menu-btn").addEventListener("click", () => {
   els.start.classList.remove("hidden");
 });
 
+// iOS Safari can leave the AudioContext suspended/interrupted; retry the
+// unlock on every tap and when returning to the tab.
+window.addEventListener("pointerdown", () => audio.unlock(), { passive: true });
+window.addEventListener("touchend", () => audio.unlock(), { passive: true });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) audio.unlock();
+});
+
 $("mute-btn").addEventListener("click", (e) => {
   audio.setMuted(!audio.muted);
   e.currentTarget.textContent = audio.muted ? "🔇" : "🔊";

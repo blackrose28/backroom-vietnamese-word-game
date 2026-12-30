@@ -15,8 +15,13 @@ export class GameAudio {
   }
 
   start() {
+    // iOS Safari: declare playback audio so the silent switch does not mute
+    // WebAudio (supported iOS 17+; harmless elsewhere).
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+    } catch { /* older Safari */ }
     if (this.ctx) {
-      this.ctx.resume();
+      this.unlock();
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -27,6 +32,21 @@ export class GameAudio {
     this.master.connect(this.ctx.destination);
     this.#hum();
     this.#drone();
+    this.unlock();
+  }
+
+  // iOS Safari unlock: resume + play a silent buffer inside a user gesture.
+  // Safe to call on every tap; no-op once running.
+  unlock() {
+    if (!this.ctx) return;
+    if (this.ctx.state !== "running") this.ctx.resume();
+    try {
+      const buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch { /* ignore */ }
   }
 
   // Stage flavour: Level 0 drips and whispers; the Odyssey 9 gets
