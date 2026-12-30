@@ -36,7 +36,7 @@ export class GameAudio {
   #hum() {
     const ctx = this.ctx;
     const gain = ctx.createGain();
-    gain.gain.value = 0.015;
+    gain.gain.value = 0.006;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = 900;
@@ -53,7 +53,7 @@ export class GameAudio {
     whine.type = "sine";
     whine.frequency.value = 7200;
     const whineGain = ctx.createGain();
-    whineGain.gain.value = 0.0015;
+    whineGain.gain.value = 0.0005;
     whine.connect(whineGain).connect(filter);
     whine.start();
     filter.connect(gain).connect(this.master);
@@ -61,7 +61,7 @@ export class GameAudio {
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 0.13;
     const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 0.006;
+    lfoGain.gain.value = 0.0025;
     lfo.connect(lfoGain).connect(gain.gain);
     lfo.start();
   }
@@ -128,7 +128,7 @@ export class GameAudio {
     for (const [freq, gain] of [[320, 0.04], [517, 0.03], [891, 0.02]]) {
       this.#blip({ freq, type: "triangle", duration: 0.7, gain });
     }
-    this.#noise({ duration: 0.08, gain: 0.02, filterFreq: 3000, type: "highpass" });
+    this.#noise({ duration: 0.08, gain: 0.01, filterFreq: 3000, type: "highpass" });
   }
 
   // Breathy whisper — filtered noise swelling and fading.
@@ -149,7 +149,7 @@ export class GameAudio {
     filter.frequency.linearRampToValueAtTime(700, ctx.currentTime + duration);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, ctx.currentTime);
-    g.gain.linearRampToValueAtTime(0.035, ctx.currentTime + duration * 0.4);
+    g.gain.linearRampToValueAtTime(0.018, ctx.currentTime + duration * 0.4);
     g.gain.linearRampToValueAtTime(0, ctx.currentTime + duration);
     src.connect(filter).connect(g).connect(this.master);
     src.start();
@@ -157,7 +157,7 @@ export class GameAudio {
 
   growl() {
     this.#blip({ freq: 82, endFreq: 58, type: "sawtooth", duration: 0.9, gain: 0.06 });
-    this.#noise({ duration: 0.9, gain: 0.03, filterFreq: 300 });
+    this.#noise({ duration: 0.9, gain: 0.018, filterFreq: 300 });
   }
 
   // Catch stinger: dissonant hit + screech.
@@ -166,7 +166,15 @@ export class GameAudio {
       this.#blip({ freq, type: "sawtooth", duration: 0.8, gain: 0.05 });
     }
     this.#blip({ freq: 2400, endFreq: 900, type: "sawtooth", duration: 0.5, gain: 0.04 });
-    this.#noise({ duration: 0.5, gain: 0.08, filterFreq: 2500, type: "highpass" });
+    this.#noise({ duration: 0.5, gain: 0.04, filterFreq: 2500, type: "highpass" });
+  }
+
+  // Muffled footstep on damp carpet; alternate feet slightly.
+  footstep(running = false) {
+    this.stepFoot = !this.stepFoot;
+    const base = this.stepFoot ? 1 : 0.88;
+    this.#noise({ duration: 0.11, gain: running ? 0.055 : 0.04, filterFreq: 420 * base });
+    this.#blip({ freq: 74 * base, endFreq: 48 * base, duration: 0.1, gain: running ? 0.05 : 0.035 });
   }
 
   keyPickup() {

@@ -408,6 +408,7 @@ const audio = new GameAudio();
 let state = "menu"; // menu | playing | quiz | won
 const player = { x: starts.player.x, z: starts.player.z, yaw: -Math.PI / 2, pitch: 0 };
 let keysCollected = 0;
+let stepAcc = 0; // distance since last footstep sound
 let elapsed = 0;
 let graceTimer = 0; // seconds the player cannot be caught
 let blackoutTimer = 14 + Math.random() * 14;
@@ -843,6 +844,11 @@ function frame() {
       const wx = (moveX * cos + moveZ * sin) / (mag || 1);
       const wz = (-moveX * sin + moveZ * cos) / (mag || 1);
       moveWithCollision(player, wx * speed * dt, wz * speed * dt, 0.42);
+      stepAcc += speed * dt;
+      if (stepAcc >= (running ? 2.7 : 2.1)) {
+        stepAcc = 0;
+        audio.footstep(running);
+      }
     }
 
     // --- Keys ---
