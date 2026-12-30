@@ -1,4 +1,7 @@
-// Synthesized soundscape — no audio files needed.
+import { KEIS_CHANT_MP3_BASE64 } from "./keis-chant-data.js";
+
+// Synthesized soundscape — no audio files needed, except the Keis
+// chant clip embedded as base64 in keis-chant-data.js.
 // Everything is generated with WebAudio after the player's first tap
 // (browsers refuse to start audio before a user gesture).
 
@@ -33,6 +36,7 @@ export class GameAudio {
     this.#hum();
     this.#drone();
     this.unlock();
+    this.#loadChant();
   }
 
   // iOS Safari unlock: resume + play a silent buffer inside a user gesture.
@@ -189,8 +193,42 @@ export class GameAudio {
   // Formant synthesis: sawtooth voice through "ee" vowel formants,
   // a noise burst for the K and a hiss tail for the S, two detuned
   // voices in chorus. Louder the nearer they are.
+  async #loadChant() {
+    if (this.chantBuffer || this.chantLoading) return;
+    this.chantLoading = true;
+    try {
+      const bin = atob(KEIS_CHANT_MP3_BASE64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      this.chantBuffer = await this.ctx.decodeAudioData(bytes.buffer);
+    } catch { /* fall back to synthesized chant */ }
+    this.chantLoading = false;
+  }
+
   keisChant(intensity = 0.5) {
     if (!this.ctx) return;
+    if (this.chantBuffer) {
+      // The real clip, through a light radio bandpass + echo.
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.chantBuffer;
+      const radio = ctx.createBiquadFilter();
+      radio.type = "bandpass";
+      radio.frequency.value = 1600;
+      radio.Q.value = 0.35;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.25 + 0.75 * intensity;
+      src.connect(radio).connect(gain).connect(this.master);
+      const echo = ctx.createDelay(0.5);
+      echo.delayTime.value = 0.17;
+      const echoGain = ctx.createGain();
+      echoGain.gain.value = 0.22;
+      radio.connect(echo).connect(echoGain).connect(gain);
+      echoGain.connect(echo);
+      src.start();
+      return;
+    }
+    this.#loadChant();
     const ctx = this.ctx;
     const t0 = ctx.currentTime + 0.02;
     // Radio chain + echo shared by the whole chant.
@@ -383,7 +421,7 @@ export class GameAudio {
       this.chantTimer -= dt;
       const closeness = 1 - Math.max(0, nearestDistance) / 16;
       if (this.chantTimer <= 0) {
-        this.chantTimer = 2.6 - closeness * 1.5; // 2.6s far -> 1.1s near
+        this.chantTimer = 3.6 - closeness * 1.6; // 3.6s far -> 2.0s near (clip is 1.85s)
         this.keisChant(0.35 + closeness * 0.85);
       }
     } else {
