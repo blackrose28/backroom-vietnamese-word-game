@@ -183,16 +183,112 @@ export class GameAudio {
     src.start();
   }
 
-  // The Keis chant: three whispery metallic ticks — "keis, keis,
-  // keis" — louder and quicker the nearer they are. No voices,
-  // just synthesized ticks through a bandpass, like keys chattering.
+  // The Keis chant, modelled on the viral black-box tape: a shouted
+  // text-to-speech voice repeating "keis, keis, keis" buried under
+  // heavy radio bandpass (300 Hz - 3.4 kHz), tape hiss and echo.
+  // Formant synthesis: sawtooth voice through "ee" vowel formants,
+  // a noise burst for the K and a hiss tail for the S, two detuned
+  // voices in chorus. Louder the nearer they are.
   keisChant(intensity = 0.5) {
     if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + 0.02;
+    // Radio chain + echo shared by the whole chant.
+    const radio = ctx.createBiquadFilter();
+    radio.type = "bandpass";
+    radio.frequency.value = 1400;
+    radio.Q.value = 0.45;
+    const out = ctx.createGain();
+    out.gain.value = 0.5 * intensity;
+    radio.connect(out).connect(this.master);
+    const echo = ctx.createDelay(0.5);
+    echo.delayTime.value = 0.17;
+    const echoGain = ctx.createGain();
+    echoGain.gain.value = 0.38;
+    const echoFilter = ctx.createBiquadFilter();
+    echoFilter.type = "lowpass";
+    echoFilter.frequency.value = 2200;
+    radio.connect(echo).connect(echoFilter).connect(echoGain).connect(echo);
+    echoGain.connect(out);
+    // Tape hiss under the chant.
+    const hissLen = Math.floor(ctx.sampleRate * 1.1);
+    const hissBuf = ctx.createBuffer(1, hissLen, ctx.sampleRate);
+    const hd = hissBuf.getChannelData(0);
+    for (let i = 0; i < hissLen; i++) hd[i] = Math.random() * 2 - 1;
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = hissBuf;
+    const hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = "highpass";
+    hissFilter.frequency.value = 3500;
+    const hissGain = ctx.createGain();
+    hissGain.gain.setValueAtTime(0.012 * intensity, t0);
+    hissGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
+    hiss.connect(hissFilter).connect(hissGain).connect(this.master);
+    hiss.start(t0);
+
     for (let i = 0; i < 3; i++) {
-      const delay = i * 0.21;
-      this.#noise({ duration: 0.13, gain: 0.05 * intensity, filterFreq: 2400, type: "bandpass", delay });
-      this.#blip({ freq: 1900 + Math.random() * 500, endFreq: 1300, type: "triangle", duration: 0.11, gain: 0.028 * intensity, delay });
+      this.#keisSyllable(radio, t0 + i * 0.27, 148 - i * 7);
     }
+  }
+
+  // One shouted "keis": K burst + "ee" vowel + S hiss.
+  #keisSyllable(dest, t0, pitch) {
+    const ctx = this.ctx;
+    // K: short noise burst.
+    const kBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.04), ctx.sampleRate);
+    const kd = kBuf.getChannelData(0);
+    for (let i = 0; i < kd.length; i++) kd[i] = (Math.random() * 2 - 1) * (1 - i / kd.length);
+    const kSrc = ctx.createBufferSource();
+    kSrc.buffer = kBuf;
+    const kFilter = ctx.createBiquadFilter();
+    kFilter.type = "highpass";
+    kFilter.frequency.value = 1800;
+    const kGain = ctx.createGain();
+    kGain.gain.value = 0.5;
+    kSrc.connect(kFilter).connect(kGain).connect(dest);
+    kSrc.start(t0);
+    // Voiced "ee": two detuned sawtooths through vowel formants.
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0, t0 + 0.02);
+    amp.gain.linearRampToValueAtTime(0.85, t0 + 0.05);
+    amp.gain.setValueAtTime(0.85, t0 + 0.16);
+    amp.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+    amp.connect(dest);
+    for (const [formant, q, g] of [[270, 6, 0.5], [2300, 9, 1], [3000, 10, 0.45]]) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = formant;
+      bp.Q.value = q;
+      const fg = ctx.createGain();
+      fg.gain.value = g;
+      bp.connect(fg).connect(amp);
+      for (const detune of [0, 9]) {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(pitch, t0 + 0.02);
+        osc.frequency.exponentialRampToValueAtTime(pitch * 0.9, t0 + 0.22);
+        osc.detune.value = detune;
+        osc.connect(bp);
+        osc.start(t0 + 0.02);
+        osc.stop(t0 + 0.26);
+      }
+    }
+    // S: hiss tail.
+    const sBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.1), ctx.sampleRate);
+    const sd = sBuf.getChannelData(0);
+    for (let i = 0; i < sd.length; i++) sd[i] = Math.random() * 2 - 1;
+    const sSrc = ctx.createBufferSource();
+    sSrc.buffer = sBuf;
+    const sFilter = ctx.createBiquadFilter();
+    sFilter.type = "bandpass";
+    sFilter.frequency.value = 5200;
+    sFilter.Q.value = 0.8;
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.0001, t0 + 0.15);
+    sGain.gain.exponentialRampToValueAtTime(0.22, t0 + 0.19);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.27);
+    sSrc.connect(sFilter).connect(sGain).connect(dest);
+    sSrc.start(t0 + 0.15);
   }
 
   // A fake radio call: static burst and two beeps, like a voice
