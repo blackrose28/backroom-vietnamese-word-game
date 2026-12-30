@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Level 0 — Escape the Backrooms</title>
+  <title>Escape the Backrooms — Level 0 &amp; Odyssey 9</title>
   <meta name="description" content="A Backrooms escape game where getting caught means learning a Vietnamese word." />
   <link rel="stylesheet" href="css/style.css" />
   <script type="importmap">
@@ -26,7 +26,7 @@
   <!-- HUD -->
   <div id="hud" class="hidden">
     <div id="hud-top">
-      <div id="keys" title="Golden keys">🗝️ <span id="keys-count">0 / 3</span></div>
+      <div id="keys" title="Golden keys"><span id="keys-icon">🗝️</span> <span id="keys-count">0 / 3</span></div>
       <div id="objective">Find 3 golden keys</div>
       <div id="timer">0:00</div>
     </div>
@@ -49,8 +49,20 @@
   <!-- Start screen -->
   <div id="start-screen" class="overlay">
     <div class="card">
-      <h1>LEVEL 0</h1>
-      <p class="subtitle">You no-clipped into the Backrooms.<br />
+      <div class="stage-select" role="group" aria-label="Choose a stage">
+        <button class="stage-btn selected" data-stage="level0">
+          <span class="stage-num">STAGE 1</span>
+          <span class="stage-name">Level 0</span>
+          <span class="stage-desc">The yellow rooms</span>
+        </button>
+        <button class="stage-btn" data-stage="odyssey">
+          <span class="stage-num">STAGE 2</span>
+          <span class="stage-name">Odyssey 9</span>
+          <span class="stage-desc">Jupiter, 2011 — the Keis</span>
+        </button>
+      </div>
+      <h1 id="stage-title">LEVEL 0</h1>
+      <p class="subtitle" id="stage-subtitle">You no-clipped into the Backrooms.<br />
       Find <strong>3 golden keys</strong>, reach the <strong>EXIT</strong> door, and don't get caught.</p>
       <p class="subtitle small">If something catches you, it will ask you a Vietnamese word.
       Answer right and you break free.</p>
@@ -79,10 +91,14 @@
   <!-- Win screen -->
   <div id="win-screen" class="overlay hidden">
     <div class="card">
-      <h1>YOU ESCAPED</h1>
-      <p class="subtitle">The EXIT door closes behind you. The hum fades away… for now.</p>
+      <h1 id="win-title">YOU ESCAPED</h1>
+      <p class="subtitle" id="win-subtitle">The EXIT door closes behind you. The hum fades away… for now.</p>
       <div id="win-stats"></div>
-      <button id="again-btn" class="big-btn">Play again</button>
+      <button id="next-btn" class="big-btn">Next: Stage 2 — Odyssey 9 🚀</button>
+      <div class="win-row">
+        <button id="again-btn" class="small-btn">Play again</button>
+        <button id="menu-btn" class="small-btn">Choose stage</button>
+      </div>
     </div>
   </div>
 

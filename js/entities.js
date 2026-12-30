@@ -186,6 +186,99 @@ export const ENTITY_TYPES = [
   },
 ];
 
+// --- The Keis: antique key-shaped creatures from the Odyssey 9 ---
+// A brass key for a head — ring bow, shaft and teeth — with a face
+// on it, and far too many thin legs. `scale` > 1 and `dark` make
+// the bigger, older LOKS variant.
+function buildKei(scale = 1, dark = false) {
+  const group = new THREE.Group();
+  const brass = new THREE.MeshStandardMaterial({
+    color: dark ? 0x6e5a26 : 0xb08d3e,
+    metalness: 0.85,
+    roughness: dark ? 0.55 : 0.35,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x3a352c, metalness: 0.7, roughness: 0.6,
+  });
+
+  // The head: one big antique key, held upright, face toward +Z.
+  const head = new THREE.Group();
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.085, 12, 28), brass);
+  bow.position.y = 0.42;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.16, 12), brass);
+  collar.position.y = 0.02;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.95, 12), brass);
+  shaft.position.y = -0.5;
+  // Key teeth near the bottom of the shaft, sticking sideways.
+  const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.09), brass);
+  tooth1.position.set(0.16, -0.82, 0);
+  const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.09), brass);
+  tooth2.position.set(0.12, -0.6, 0);
+  const tooth3 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.09), brass);
+  tooth3.position.set(-0.11, -0.72, 0);
+  head.add(bow, collar, shaft, tooth1, tooth2, tooth3);
+
+  // The face, on the ring of the key: two glowing eyes, a small
+  // round mouth that opens when it chants.
+  const face = new THREE.Group();
+  const eyeMat = new THREE.MeshBasicMaterial({ color: dark ? 0xff5a3c : 0xffd27a });
+  const eyePair = eyes(0.15, 0.05, eyeMat);
+  eyePair.position.y = 0.52;
+  const mouth = new THREE.Mesh(
+    new THREE.TorusGeometry(0.075, 0.028, 8, 18),
+    new THREE.MeshBasicMaterial({ color: 0x1a1206 })
+  );
+  mouth.position.set(0, 0.3, 0.02);
+  face.add(eyePair, mouth);
+  face.position.z = 0.09;
+  head.add(face);
+  head.position.y = 1.72;
+  head.rotation.x = 0.12; // leaning toward you, listening
+  group.add(head);
+
+  // Far too many legs: four pairs of thin jointed legs.
+  const legs = [];
+  for (let i = 0; i < 4; i++) {
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Group();
+      const upper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.028, 0.85, 7), darkMetal
+      );
+      upper.position.set(side * 0.3, -0.28, 0);
+      upper.rotation.z = side * 0.85;
+      const lower = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.026, 0.014, 0.95, 7), darkMetal
+      );
+      lower.position.set(side * 0.62, -0.78, 0);
+      lower.rotation.z = side * -0.18;
+      leg.add(upper, lower);
+      leg.position.set(0, 1.28, 0.42 - i * 0.3);
+      legs.push(leg);
+      group.add(leg);
+    }
+  }
+  group.scale.setScalar(scale);
+  group.userData = { legs, head, mouth, baseHeadY: 1.72 };
+  return group;
+}
+
+export const KEIS_TYPES = [
+  {
+    id: "keis",
+    name: "The Keis",
+    lore: "Antique key-shaped things that came aboard the Odyssey 9 unseen. They chant \"keis, keis, keis\" — and they can copy voices over the radio.",
+    speed: 3.6, // scuttle bursts; pauses to listen, so average is slower
+    build: () => buildKei(1, false),
+  },
+  {
+    id: "loks",
+    name: "LOKS",
+    lore: "A bigger, older key among the Keis. Slower than the little ones — but it never stops listening for you.",
+    speed: 2.3,
+    build: () => buildKei(1.45, true),
+  },
+];
+
 // Small idle/movement animation per entity type. `t` is elapsed
 // seconds, `moving` is whether it advanced this frame.
 export function animateEntity(typeId, group, t, moving) {
@@ -206,6 +299,17 @@ export function animateEntity(typeId, group, t, moving) {
     u.legs[1].rotation.x = -swing;
     u.legs[2].rotation.x = -swing;
     u.head.position.y = 0.92 + (moving ? Math.abs(Math.sin(t * 11)) * 0.05 : Math.sin(t * 2.2) * 0.02);
+  } else if (typeId === "keis" || typeId === "loks") {
+    // Legs scuttle in a ripple; when it pauses, the key-head tilts
+    // side to side, listening. The little mouth opens and closes.
+    const rate = typeId === "keis" ? 19 : 13;
+    u.legs.forEach((leg, i) => {
+      leg.rotation.x = moving ? Math.sin(t * rate + i * 1.7) * 0.5 : Math.sin(t * 2 + i) * 0.04;
+    });
+    u.head.position.y = u.baseHeadY + (moving ? Math.abs(Math.sin(t * rate * 0.5)) * 0.06 : Math.sin(t * 1.8) * 0.02);
+    u.head.rotation.z = moving ? Math.sin(t * 6) * 0.05 : Math.sin(t * 1.4) * 0.22;
+    const chant = Math.max(0, Math.sin(t * 7));
+    u.mouth.scale.set(1, 0.55 + chant * 0.8, 1);
   } else if (typeId === "partygoer") {
     const sway = moving ? Math.sin(t * 5.2) * 0.35 : Math.sin(t * 1.3) * 0.04;
     u.arms[0].rotation.x = sway;

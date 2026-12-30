@@ -10,6 +10,8 @@ export class GameAudio {
     this.heartbeatTimer = 0;
     this.nearestDistance = Infinity;
     this.ambientTimer = 0;
+    this.stage = "level0";
+    this.chantTimer = 0;
   }
 
   start() {
@@ -25,6 +27,12 @@ export class GameAudio {
     this.master.connect(this.ctx.destination);
     this.#hum();
     this.#drone();
+  }
+
+  // Stage flavour: Level 0 drips and whispers; the Odyssey 9 gets
+  // radio chirps, hull creaks, and the Keis chanting when near.
+  setStage(stageId) {
+    this.stage = stageId;
   }
 
   setMuted(muted) {
@@ -155,6 +163,33 @@ export class GameAudio {
     src.start();
   }
 
+  // The Keis chant: three whispery metallic ticks — "keis, keis,
+  // keis" — louder and quicker the nearer they are. No voices,
+  // just synthesized ticks through a bandpass, like keys chattering.
+  keisChant(intensity = 0.5) {
+    if (!this.ctx) return;
+    for (let i = 0; i < 3; i++) {
+      const delay = i * 0.21;
+      this.#noise({ duration: 0.13, gain: 0.05 * intensity, filterFreq: 2400, type: "bandpass", delay });
+      this.#blip({ freq: 1900 + Math.random() * 500, endFreq: 1300, type: "triangle", duration: 0.11, gain: 0.028 * intensity, delay });
+    }
+  }
+
+  // A fake radio call: static burst and two beeps, like a voice
+  // almost coming through. It is never really the crew.
+  radioChirp() {
+    this.#noise({ duration: 0.35, gain: 0.035, filterFreq: 3200, type: "highpass" });
+    this.#blip({ freq: 1240, duration: 0.09, gain: 0.03, delay: 0.12 });
+    this.#blip({ freq: 880, duration: 0.12, gain: 0.026, delay: 0.3 });
+    this.#noise({ duration: 0.22, gain: 0.02, filterFreq: 2800, type: "highpass", delay: 0.45 });
+  }
+
+  // The ship's hull groaning somewhere far away.
+  creak() {
+    this.#blip({ freq: 96, endFreq: 61, type: "sawtooth", duration: 1.5, gain: 0.035 });
+    this.#blip({ freq: 143, endFreq: 92, type: "triangle", duration: 1.2, gain: 0.02, delay: 0.15 });
+  }
+
   growl() {
     this.#blip({ freq: 82, endFreq: 58, type: "sawtooth", duration: 0.9, gain: 0.06 });
     this.#noise({ duration: 0.9, gain: 0.03, filterFreq: 300 });
@@ -216,10 +251,27 @@ export class GameAudio {
     if (this.ambientTimer <= 0) {
       this.ambientTimer = 4 + Math.random() * 9;
       const roll = Math.random();
-      if (roll < 0.4) this.drip();
+      if (this.stage === "odyssey") {
+        if (roll < 0.35) this.radioChirp();
+        else if (roll < 0.6) this.clank();
+        else if (roll < 0.85) this.creak();
+        else this.whisper();
+      } else if (roll < 0.4) this.drip();
       else if (roll < 0.65) this.clank();
       else if (roll < 0.85) this.whisper();
       else this.growl();
+    }
+
+    // On the Odyssey 9, the Keis chant when they are close.
+    if (this.stage === "odyssey" && nearestDistance < 16) {
+      this.chantTimer -= dt;
+      const closeness = 1 - Math.max(0, nearestDistance) / 16;
+      if (this.chantTimer <= 0) {
+        this.chantTimer = 2.6 - closeness * 1.5; // 2.6s far -> 1.1s near
+        this.keisChant(0.35 + closeness * 0.85);
+      }
+    } else {
+      this.chantTimer = 0;
     }
 
     // Heartbeat speeds up as the nearest entity closes in.

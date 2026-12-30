@@ -1,16 +1,21 @@
-// Level 0 — Escape the Backrooms
-// A first-person three.js game: find 3 golden keys, reach the EXIT,
-// and when an entity catches you, answer a Vietnamese word quiz to
-// break free. All UI is English except the quiz itself.
+// Escape the Backrooms — two stages:
+//   Stage 1 "Level 0": find 3 golden keys, reach the EXIT door.
+//   Stage 2 "Odyssey 9 — Jupiter, 2011": find 3 power cells, power
+//   the escape pod, while the Keis hunt the ship's corridors.
+// A first-person three.js game. When an entity catches you, answer
+// a Vietnamese word quiz to break free. All UI is English except
+// the quiz itself.
 
 import * as THREE from "three";
 import { WORDS } from "./words.js";
-import { ENTITY_TYPES, animateEntity } from "./entities.js";
+import { ENTITY_TYPES, KEIS_TYPES, animateEntity } from "./entities.js";
 import { GameAudio } from "./audio.js";
 
-/* ============================== Maze ============================== */
-// # wall, . floor, P player start, K golden key, E exit door
-const MAP = [
+/* ============================== Mazes ============================== */
+// # wall, . floor, P player start, K golden key / C power cell,
+// E exit door / escape pod. Both stages share the grid size so the
+// collision, pathfinding and camera code work unchanged.
+const MAP_LEVEL0 = [
   "########################",
   "#P....#......#....K....#",
   "#.....#......#.........#",
@@ -29,10 +34,34 @@ const MAP = [
   "#..#....#.......#...K.E#",
   "########################",
 ];
+
+// The Odyssey 9: ship corridors and rooms. Airlock start west,
+// escape pod east, power cells scattered through the ship.
+const MAP_ODYSSEY = [
+  "########################",
+  "#P....##......##...C...#",
+  "#.....##......##.......#",
+  "#..#......##......#....#",
+  "#..#..#...##..#...#..#.#",
+  "#.....#.......#...#....#",
+  "###.#######.#####.####.#",
+  "#......#......#....#...#",
+  "#..##..#..C...#..#.#.#.#",
+  "#..##.....#...#....#...#",
+  "#......#..#...##.#####.#",
+  "#.####.#..#......#.....#",
+  "#....#....#####..#..#..#",
+  "#..#......#...#.....#E.#",
+  "#..#..C...#...#..#.....#",
+  "#......#......#....#...#",
+  "########################",
+];
+
+let MAP = MAP_LEVEL0; // current stage's grid
 const CELL = 4;
 const WALL_H = 3.4;
-const MAP_W = MAP[0].length;
-const MAP_H = MAP.length;
+const MAP_W = MAP_LEVEL0[0].length;
+const MAP_H = MAP_LEVEL0.length;
 
 const cellToWorld = (cx, cz) => ({
   x: (cx - MAP_W / 2 + 0.5) * CELL,
@@ -71,22 +100,42 @@ const SAVE_KEY = "backrooms-vn-progress-v1";
 const progress = loadProgress();
 
 function loadProgress() {
+  const fresh = {
+    mastered: [], misses: {}, escapes: 0, wins: 0, bestTime: null,
+    lastStage: "level0",
+    stages: {
+      level0: { wins: 0, bestTime: null },
+      odyssey: { wins: 0, bestTime: null },
+    },
+  };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return {
+      const p = {
+        ...fresh,
         mastered: Array.isArray(parsed.mastered) ? parsed.mastered : [],
         misses: parsed.misses && typeof parsed.misses === "object" ? parsed.misses : {},
         escapes: parsed.escapes || 0,
         wins: parsed.wins || 0,
         bestTime: parsed.bestTime || null,
+        lastStage: parsed.lastStage === "odyssey" ? "odyssey" : "level0",
+        stages: {
+          level0: { wins: 0, bestTime: null, ...(parsed.stages?.level0 || {}) },
+          odyssey: { wins: 0, bestTime: null, ...(parsed.stages?.odyssey || {}) },
+        },
       };
+      // Old saves only had top-level wins/bestTime — those were Level 0.
+      if (!parsed.stages) {
+        p.stages.level0.wins = p.wins;
+        p.stages.level0.bestTime = p.bestTime;
+      }
+      return p;
     }
   } catch {
     /* localStorage unavailable — play without saving */
   }
-  return { mastered: [], misses: {}, escapes: 0, wins: 0, bestTime: null };
+  return fresh;
 }
 
 function saveProgress() {
@@ -209,6 +258,11 @@ const ceilingTex = makeTexture(256, (g, s) => {
 });
 ceilingTex.repeat.set(MAP_W, MAP_H);
 
+/* ---------- Stage 1: Level 0 ---------- */
+// Builds the whole stage into a group so stages can be swapped by
+// toggling visibility. Returns everything the game loop needs.
+function buildLevel0() {
+  const group = new THREE.Group();
 /* ---------- Build the level ---------- */
 const wallMat = new THREE.MeshStandardMaterial({ map: wallpaperTex, roughness: 0.95 });
 const graffitiMats = [
@@ -236,7 +290,7 @@ for (let cz = 0; cz < MAP_H; cz++) {
           : wallMat;
       const wall = new THREE.Mesh(wallGeo, mat);
       wall.position.set(x, WALL_H / 2, z);
-      scene.add(wall);
+      group.add(wall);
     } else if (ch === "P") starts.player = { x, z };
     else if (ch === "K") starts.keys.push({ x, z });
     else if (ch === "E") starts.exit = { x, z };
@@ -248,7 +302,7 @@ const floor = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 1 })
 );
 floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
+group.add(floor);
 
 const ceiling = new THREE.Mesh(
   new THREE.PlaneGeometry(MAP_W * CELL, MAP_H * CELL),
@@ -256,7 +310,7 @@ const ceiling = new THREE.Mesh(
 );
 ceiling.rotation.x = Math.PI / 2;
 ceiling.position.y = WALL_H;
-scene.add(ceiling);
+group.add(ceiling);
 
 // Fluorescent panels: most glow dimly, some flicker, some are dead.
 const panels = [];
@@ -273,8 +327,8 @@ for (let cz = 1; cz < MAP_H - 1; cz++) {
     const panel = new THREE.Mesh(panelGeo, mat);
     panel.rotation.x = Math.PI / 2;
     panel.position.set(x, WALL_H - 0.03, z);
-    scene.add(panel);
-    panels.push({ mat, kind, phase: Math.random() * 100 });
+    group.add(panel);
+    panels.push({ mat, kind, phase: Math.random() * 100, onColor: 0xfff6cf, offColor: 0x4a4226 });
   }
 }
 
@@ -293,7 +347,7 @@ for (let i = 0; i < 14; i++) {
   const box = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), boxMat);
   box.position.set(x + (Math.random() - 0.5), size / 2, z + (Math.random() - 0.5));
   box.rotation.y = Math.random() * Math.PI;
-  scene.add(box);
+  group.add(box);
 }
 const puddleMat = new THREE.MeshStandardMaterial({
   color: 0x141a1c, roughness: 0.15, metalness: 0.4,
@@ -306,7 +360,7 @@ for (let i = 0; i < 10; i++) {
   const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.6 + Math.random(), 20), puddleMat);
   puddle.rotation.x = -Math.PI / 2;
   puddle.position.set(x, 0.015, z);
-  scene.add(puddle);
+  group.add(puddle);
 }
 
 /* ---------- Keys and exit door ---------- */
@@ -332,8 +386,8 @@ function buildKey() {
 const keyObjects = starts.keys.map(({ x, z }) => {
   const mesh = buildKey();
   mesh.position.set(x, 1.3, z);
-  scene.add(mesh);
-  return { mesh, x, z, taken: false };
+  group.add(mesh);
+  return { mesh, x, z, taken: false, baseY: 1.3 };
 });
 
 const exitGroup = new THREE.Group();
@@ -376,7 +430,7 @@ const exitGroup = new THREE.Group();
   exitGroup.add(frame, door, sign, knob, exitLight);
   exitGroup.position.set(starts.exit.x, 0, starts.exit.z + CELL / 2 - 0.2);
   exitGroup.rotation.y = Math.PI; // face into the room
-  scene.add(exitGroup);
+  group.add(exitGroup);
 }
 
 /* ---------- Entities ---------- */
@@ -389,7 +443,7 @@ const ENTITY_SPAWNS = [
 
 const entities = ENTITY_TYPES.map((type, i) => {
   const mesh = type.build();
-  scene.add(mesh);
+  group.add(mesh);
   const spawn = cellToWorld(ENTITY_SPAWNS[i].cx, ENTITY_SPAWNS[i].cz);
   return {
     type,
@@ -403,8 +457,570 @@ const entities = ENTITY_TYPES.map((type, i) => {
   };
 });
 
+  return { group, starts, keyObjects, entities, panels };
+}
+
+/* ---------- Stage 2: Odyssey 9 — Jupiter, 2011 ---------- */
+// A spaceship interior: dark metal panels, red emergency lights,
+// portholes looking out at Jupiter and Callisto. The Keis hunt here.
+function buildOdyssey() {
+  const group = new THREE.Group();
+  const starts = { player: null, keys: [], exit: null };
+
+  /* ----- Procedural ship textures ----- */
+  const hullTex = makeTexture(256, (g, s) => {
+    g.fillStyle = "#3d444c";
+    g.fillRect(0, 0, s, s);
+    // Panel plates with seams and rivets.
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        const px = x * 128, py = y * 128;
+        g.fillStyle = (x + y) % 2 ? "#434b54" : "#394048";
+        g.fillRect(px + 3, py + 3, 122, 122);
+        g.strokeStyle = "rgba(12,14,17,0.9)";
+        g.lineWidth = 3;
+        g.strokeRect(px + 3, py + 3, 122, 122);
+        g.fillStyle = "#20242a";
+        for (const [rx, ry] of [[14, 14], [114, 14], [14, 114], [114, 114], [64, 14], [64, 114]]) {
+          g.beginPath();
+          g.arc(px + rx, py + ry, 4, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = "#6a737d";
+          g.beginPath();
+          g.arc(px + rx - 1, py + ry - 1, 1.6, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = "#20242a";
+        }
+      }
+    }
+    // Grime streaks and a worn red stripe with warning chevrons.
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle = `rgba(16,18,20,${0.08 + Math.random() * 0.16})`;
+      g.fillRect(Math.random() * s, 0, 3 + Math.random() * 9, s);
+    }
+    g.fillStyle = "#7e1f16";
+    g.fillRect(0, s - 44, s, 18);
+    g.fillStyle = "#c8b13a";
+    for (let x = -20; x < s; x += 36) {
+      g.beginPath();
+      g.moveTo(x, s - 8);
+      g.lineTo(x + 18, s - 26);
+      g.lineTo(x + 30, s - 26);
+      g.lineTo(x + 12, s - 8);
+      g.fill();
+    }
+  });
+
+  const deckTex = makeTexture(256, (g, s) => {
+    g.fillStyle = "#2c3138";
+    g.fillRect(0, 0, s, s);
+    // Grating: rows of dark slots with a metal lip.
+    for (let y = 10; y < s; y += 32) {
+      for (let x = 10; x < s; x += 32) {
+        g.fillStyle = "#15181c";
+        g.fillRect(x, y, 20, 9);
+        g.fillStyle = "rgba(150,160,170,0.35)";
+        g.fillRect(x, y + 9, 20, 2);
+      }
+    }
+    g.strokeStyle = "rgba(10,12,14,0.9)";
+    g.lineWidth = 4;
+    g.strokeRect(0, 0, s, s);
+    for (let i = 0; i < 10; i++) {
+      const x = Math.random() * s, y = Math.random() * s, r = 16 + Math.random() * 44;
+      const grad = g.createRadialGradient(x, y, 2, x, y, r);
+      grad.addColorStop(0, "rgba(8,9,11,0.5)");
+      grad.addColorStop(1, "rgba(8,9,11,0)");
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  deckTex.repeat.set(MAP_W, MAP_H);
+
+  const shipCeilingTex = makeTexture(256, (g, s) => {
+    g.fillStyle = "#262b31";
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = "rgba(8,10,12,0.9)";
+    g.lineWidth = 5;
+    g.strokeRect(4, 4, s - 8, s - 8);
+    g.strokeRect(52, 52, s - 104, s - 104);
+    // Vent slats in the middle — things move through the vents.
+    g.fillStyle = "#111418";
+    for (let y = 86; y < 176; y += 16) g.fillRect(76, y, 104, 8);
+    g.fillStyle = "#454d56";
+    for (const [rx, ry] of [[18, 18], [s - 18, 18], [18, s - 18], [s - 18, s - 18]]) {
+      g.beginPath();
+      g.arc(rx, ry, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  shipCeilingTex.repeat.set(MAP_W, MAP_H);
+
+  // Painted ship signs and scrawled warnings.
+  const signTex = (text, { fg = "#d7dee6", bg = "#22272e", accent = "#c0392b", font = 54 } = {}) =>
+    makeTexture(512, (g, s) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, s, s);
+      g.strokeStyle = accent;
+      g.lineWidth = 10;
+      g.strokeRect(14, 14, s - 28, s - 28);
+      g.font = `bold ${font}px Arial`;
+      g.textAlign = "center";
+      g.fillStyle = fg;
+      const lines = text.split("\n");
+      lines.forEach((line, i) =>
+        g.fillText(line, s / 2, s / 2 + (i - (lines.length - 1) / 2) * (font + 14) + font * 0.36)
+      );
+      for (let i = 0; i < 14; i++) {
+        g.fillStyle = `rgba(10,11,13,${0.1 + Math.random() * 0.25})`;
+        g.fillRect(Math.random() * s, Math.random() * s, 4 + Math.random() * 26, 3 + Math.random() * 8);
+      }
+    });
+
+  // What is outside the portholes: Jupiter's bands and Great Red
+  // Spot, icy Callisto, and plain starfield.
+  const spaceTex = (kind) =>
+    makeTexture(512, (g, s) => {
+      g.fillStyle = "#02030a";
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 420; i++) {
+        g.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.75})`;
+        const r = Math.random() < 0.06 ? 2.2 : 1.1;
+        g.beginPath();
+        g.arc(Math.random() * s, Math.random() * s, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      if (kind === "jupiter") {
+        const cx = s * 0.62, cy = s * 0.52, r = s * 0.46;
+        g.save();
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.clip();
+        const bands = ["#c8a878", "#e6d3ae", "#b98d5f", "#e9dcbc", "#c39a68", "#dfc9a0", "#a87f52", "#e2cfa8"];
+        bands.forEach((color, i) => {
+          g.fillStyle = color;
+          const y = cy - r + (i * 2 * r) / bands.length;
+          g.fillRect(cx - r, y, 2 * r, (2 * r) / bands.length + 2);
+          // Wavy band edges.
+          g.beginPath();
+          for (let x = cx - r; x <= cx + r; x += 16) {
+            const yy = y + Math.sin(x * 0.03 + i * 2.1) * 7;
+            x === cx - r ? g.moveTo(x, yy) : g.lineTo(x, yy);
+          }
+          g.lineTo(cx + r, y + 16);
+          g.lineTo(cx - r, y + 16);
+          g.fill();
+        });
+        // Great Red Spot.
+        g.fillStyle = "#c2543a";
+        g.beginPath();
+        g.ellipse(cx + r * 0.25, cy + r * 0.34, r * 0.3, r * 0.17, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "rgba(226,140,105,0.8)";
+        g.beginPath();
+        g.ellipse(cx + r * 0.25, cy + r * 0.34, r * 0.19, r * 0.1, 0, 0, Math.PI * 2);
+        g.fill();
+        // Night side shading.
+        const shade = g.createLinearGradient(cx - r, 0, cx + r, 0);
+        shade.addColorStop(0, "rgba(0,0,5,0.88)");
+        shade.addColorStop(0.45, "rgba(0,0,5,0.25)");
+        shade.addColorStop(0.75, "rgba(0,0,5,0)");
+        g.fillStyle = shade;
+        g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+        g.restore();
+      } else if (kind === "callisto") {
+        const cx = s * 0.4, cy = s * 0.42, r = s * 0.3;
+        const grad = g.createRadialGradient(cx - r * 0.4, cy - r * 0.4, r * 0.1, cx, cy, r);
+        grad.addColorStop(0, "#cfd6da");
+        grad.addColorStop(0.7, "#8d979e");
+        grad.addColorStop(1, "#3c434a");
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fill();
+        // Craters.
+        for (let i = 0; i < 46; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.sqrt(Math.random()) * r * 0.88;
+          const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+          const cr = 3 + Math.random() * 13;
+          g.fillStyle = "rgba(52,58,64,0.55)";
+          g.beginPath();
+          g.arc(x, y, cr, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = "rgba(230,238,242,0.5)";
+          g.lineWidth = 1.6;
+          g.beginPath();
+          g.arc(x, y, cr, Math.PI * 0.9, Math.PI * 1.7);
+          g.stroke();
+        }
+      }
+    });
+
+  /* ----- Walls, deck, ceiling ----- */
+  const hullMat = new THREE.MeshStandardMaterial({ map: hullTex, roughness: 0.75, metalness: 0.45 });
+  const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
+  for (let cz = 0; cz < MAP_H; cz++) {
+    for (let cx = 0; cx < MAP_W; cx++) {
+      const ch = MAP[cz][cx];
+      const { x, z } = cellToWorld(cx, cz);
+      if (ch === "#") {
+        const wall = new THREE.Mesh(wallGeo, hullMat);
+        wall.position.set(x, WALL_H / 2, z);
+        group.add(wall);
+      } else if (ch === "P") starts.player = { x, z };
+      else if (ch === "C") starts.keys.push({ x, z });
+      else if (ch === "E") starts.exit = { x, z };
+    }
+  }
+
+  const deck = new THREE.Mesh(
+    new THREE.PlaneGeometry(MAP_W * CELL, MAP_H * CELL),
+    new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.6, metalness: 0.55 })
+  );
+  deck.rotation.x = -Math.PI / 2;
+  group.add(deck);
+
+  const ceiling = new THREE.Mesh(
+    new THREE.PlaneGeometry(MAP_W * CELL, MAP_H * CELL),
+    new THREE.MeshStandardMaterial({ map: shipCeilingTex, roughness: 0.85, metalness: 0.4 })
+  );
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = WALL_H;
+  group.add(ceiling);
+
+  // Emergency light panels: red, flickering or dead. A few real
+  // red point lights wash the main corridors.
+  const panels = [];
+  const panelGeo = new THREE.PlaneGeometry(2.2, 0.7);
+  for (let cz = 1; cz < MAP_H - 1; cz++) {
+    for (let cx = 1; cx < MAP_W - 1; cx++) {
+      if (MAP[cz][cx] === "#" || (cx + cz) % 2 !== 0) continue;
+      const { x, z } = cellToWorld(cx, cz);
+      const roll = Math.random();
+      const kind = roll < 0.25 ? "dead" : roll < 0.62 ? "flicker" : "on";
+      const mat = new THREE.MeshBasicMaterial({
+        color: kind === "dead" ? 0x2a0f0c : 0xff4a38,
+      });
+      const panel = new THREE.Mesh(panelGeo, mat);
+      panel.rotation.x = Math.PI / 2;
+      panel.position.set(x, WALL_H - 0.03, z);
+      group.add(panel);
+      panels.push({ mat, kind, phase: Math.random() * 100, onColor: 0xff4a38, offColor: 0x38120d });
+    }
+  }
+  for (const [cx, cz] of [[4, 2], [12, 8], [20, 13]]) {
+    const { x, z } = cellToWorld(cx, cz);
+    const light = new THREE.PointLight(0xff3524, 14, 17, 1.7);
+    light.position.set(x, WALL_H - 0.5, z);
+    group.add(light);
+  }
+
+  /* ----- Portholes and signs on wall faces ----- */
+  // dir: which way the plane faces (toward the corridor).
+  function wallPlane(tex, cx, cz, dir, w = 2.7, h = 1.9, y = 1.85) {
+    const { x, z } = cellToWorld(cx, cz);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    const off = CELL / 2 + 0.03;
+    if (dir === "S") mesh.position.set(x, y, z + off);
+    else if (dir === "N") { mesh.position.set(x, y, z - off); mesh.rotation.y = Math.PI; }
+    else if (dir === "E") { mesh.position.set(x + off, y, z); mesh.rotation.y = Math.PI / 2; }
+    else { mesh.position.set(x - off, y, z); mesh.rotation.y = -Math.PI / 2; }
+    group.add(mesh);
+    return mesh;
+  }
+  function porthole(kind, cx, cz, dir) {
+    wallPlane(spaceTex(kind), cx, cz, dir, 2.9, 2.1);
+    // Chunky round frame over the rectangular view.
+    const { x, z } = cellToWorld(cx, cz);
+    const frame = new THREE.Mesh(
+      new THREE.TorusGeometry(0.92, 0.13, 10, 28),
+      new THREE.MeshStandardMaterial({ color: 0x59626c, metalness: 0.8, roughness: 0.4 })
+    );
+    const off = CELL / 2 + 0.08;
+    if (dir === "S") frame.position.set(x, 1.85, z + off);
+    else if (dir === "N") frame.position.set(x, 1.85, z - off);
+    else if (dir === "E") { frame.position.set(x + off, 1.85, z); frame.rotation.y = Math.PI / 2; }
+    else { frame.position.set(x - off, 1.85, z); frame.rotation.y = Math.PI / 2; }
+    group.add(frame);
+  }
+  // North hull windows over the top corridor; south hull below.
+  porthole("jupiter", 9, 0, "S");
+  porthole("stars", 15, 0, "S");
+  porthole("callisto", 20, 0, "S");
+  porthole("jupiter", 5, 16, "N");
+  porthole("stars", 18, 16, "N");
+
+  wallPlane(signTex("ODYSSEY 9", { font: 76 }), 3, 0, "S", 3.2, 1.5, 2.1);
+  wallPlane(signTex("AIRLOCK →", { accent: "#c8b13a" }), 6, 3, "W", 2.6, 1.3);
+  wallPlane(signTex("ESCAPE POD →", { fg: "#ffd75e", accent: "#c8b13a", font: 48 }), 17, 11, "S", 3.0, 1.4);
+  wallPlane(signTex("07:30", { fg: "#ff6a55", font: 110 }), 14, 9, "W", 2.2, 1.3);
+  wallPlane(signTex("NO SIGNAL", { fg: "#ff6a55" }), 7, 10, "E", 2.6, 1.3);
+  wallPlane(
+    signTex("keis keis keis", { fg: "#d8cfb8", bg: "#2b3038", accent: "#2b3038", font: 52 }),
+    12, 6, "S", 3.0, 1.3
+  );
+  wallPlane(signTex("DO NOT\nANSWER", { fg: "#ff6a55", font: 56 }), 16, 6, "N", 2.4, 1.7);
+
+  /* ----- Props: lockers, crates, barrels, ceiling pipes ----- */
+  const lockerMat = new THREE.MeshStandardMaterial({ color: 0x46525e, metalness: 0.6, roughness: 0.55 });
+  function locker(name, cx, cz, dx, dz, rotY) {
+    const { x, z } = cellToWorld(cx, cz);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.15, 0.55), lockerMat);
+    box.position.set(x + dx, 1.08, z + dz);
+    box.rotation.y = rotY;
+    group.add(box);
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.8, 0.34),
+      new THREE.MeshBasicMaterial({ map: signTex(name, { font: 92, accent: "#46525e" }) })
+    );
+    label.position.set(
+      x + dx + Math.sin(rotY) * 0.29, 1.72, z + dz + Math.cos(rotY) * 0.29
+    );
+    label.rotation.y = rotY;
+    group.add(label);
+  }
+  locker("BAKER", 2, 1, -1.2, -1.55, 0);
+  locker("ALGO", 3, 1, -0.1, -1.55, 0);
+  locker("CREW", 4, 1, 1.0, -1.55, 0);
+  locker("BAKER", 20, 15, 0.6, 1.55, Math.PI);
+
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x4c5548, metalness: 0.35, roughness: 0.8 });
+  for (let i = 0; i < 12; i++) {
+    const cx = 1 + Math.floor(Math.random() * (MAP_W - 2));
+    const cz = 1 + Math.floor(Math.random() * (MAP_H - 2));
+    const { x, z } = cellToWorld(cx, cz);
+    if (MAP[cz][cx] === "#") continue;
+    const size = 0.7 + Math.random() * 0.6;
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), crateMat);
+    crate.position.set(x + (Math.random() - 0.5) * 1.6, size / 2, z + (Math.random() - 0.5) * 1.6);
+    crate.rotation.y = Math.random() * Math.PI;
+    group.add(crate);
+  }
+  const barrelMat = new THREE.MeshStandardMaterial({ color: 0x6e3b2a, metalness: 0.55, roughness: 0.6 });
+  for (const [cx, cz] of [[8, 5], [15, 13], [2, 10], [20, 5]]) {
+    if (MAP[cz][cx] === "#") continue;
+    const { x, z } = cellToWorld(cx, cz);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 16), barrelMat);
+    barrel.position.set(x + 1.1, 0.58, z - 1.1);
+    group.add(barrel);
+  }
+  // Pipes running along the ceiling of the long corridors.
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x707a84, metalness: 0.85, roughness: 0.35 });
+  for (const cz of [1, 8, 15]) {
+    const { z } = cellToWorld(0, cz);
+    for (const dz of [-1.15, -0.82]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, MAP_W * CELL, 10), pipeMat);
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(0, WALL_H - 0.32, z + dz);
+      group.add(pipe);
+    }
+  }
+
+  /* ----- Power cells ----- */
+  function buildPowerCell() {
+    const cell = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.17, 0.17, 0.62, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0x9feaff, emissive: 0x1d9ec4, emissiveIntensity: 1.6,
+        roughness: 0.2, metalness: 0.1,
+      })
+    );
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x39414a, metalness: 0.85, roughness: 0.35 });
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.13, 16), capMat);
+    capTop.position.y = 0.37;
+    const capBottom = capTop.clone();
+    capBottom.position.y = -0.37;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 8, 24), capMat);
+    ring.rotation.x = Math.PI / 2;
+    const glow = new THREE.PointLight(0x39c6ee, 7, 8, 1.6);
+    cell.add(core, capTop, capBottom, ring, glow);
+    return cell;
+  }
+  const keyObjects = starts.keys.map(({ x, z }) => {
+    const mesh = buildPowerCell();
+    mesh.position.set(x, 1.15, z);
+    group.add(mesh);
+    return { mesh, x, z, taken: false, baseY: 1.15 };
+  });
+
+  /* ----- Escape pod hatch ----- */
+  const podGroup = new THREE.Group();
+  {
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 3.1, 0.3),
+      new THREE.MeshStandardMaterial({ color: 0x59626c, metalness: 0.8, roughness: 0.4 })
+    );
+    frame.position.y = 1.55;
+    const hatch = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.02, 1.02, 0.18, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0xb85a26, metalness: 0.65, roughness: 0.4,
+        emissive: 0x3d1c05, emissiveIntensity: 0.7,
+      })
+    );
+    hatch.rotation.x = Math.PI / 2;
+    hatch.position.set(0, 1.5, 0.14);
+    const portholeGlass = new THREE.Mesh(
+      new THREE.CircleGeometry(0.34, 24),
+      new THREE.MeshBasicMaterial({ map: spaceTex("jupiter") })
+    );
+    portholeGlass.position.set(0, 1.95, 0.25);
+    const wheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.34, 0.05, 8, 24),
+      new THREE.MeshStandardMaterial({ color: 0xd8dee4, metalness: 0.9, roughness: 0.3 })
+    );
+    wheel.position.set(0, 1.15, 0.3);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 0.6),
+      new THREE.MeshBasicMaterial({
+        map: signTex("ESCAPE POD", { fg: "#ffd75e", accent: "#c8b13a", font: 64 }),
+      })
+    );
+    sign.position.set(0, 3.0, 0.18);
+    const podLight = new THREE.PointLight(0xffa03c, 10, 11, 1.5);
+    podLight.position.set(0, 2.5, 1.4);
+    podGroup.add(frame, hatch, portholeGlass, wheel, sign, podLight);
+    podGroup.position.set(starts.exit.x, 0, starts.exit.z + CELL / 2 - 0.2);
+    podGroup.rotation.y = Math.PI; // face into the room
+    group.add(podGroup);
+  }
+
+  /* ----- The Keis ----- */
+  const KEIS_SPAWNS = [
+    { cx: 21, cz: 2 },   // Kei — near the first power cell
+    { cx: 12, cz: 8 },   // Kei — mid-ship
+    { cx: 2, cz: 13 },   // Kei — lower decks
+    { cx: 21, cz: 14 },  // LOKS — guarding the escape pod
+  ];
+  const entities = KEIS_SPAWNS.map((cell, i) => {
+    const type = i < 3 ? KEIS_TYPES[0] : KEIS_TYPES[1];
+    const mesh = type.build();
+    group.add(mesh);
+    const spawn = cellToWorld(cell.cx, cell.cz);
+    return {
+      type,
+      mesh,
+      pos: { x: spawn.x, z: spawn.z },
+      spawn,
+      stunTimer: 0,
+      banishTimer: 0,
+      phaseTimer: Math.random() * 2,
+      headingJitter: 0,
+    };
+  });
+
+  return { group, starts, keyObjects, entities, panels };
+}
+
+/* ============================== Stages ============================== */
+// Build both stages up front; only one group is visible at a time.
+// MAP must point at a stage's grid while its builder runs (wall
+// checks and prop placement read it).
+MAP = MAP_LEVEL0;
+const level0Data = buildLevel0();
+scene.add(level0Data.group);
+MAP = MAP_ODYSSEY;
+const odysseyData = buildOdyssey();
+scene.add(odysseyData.group);
+
+const STAGES = {
+  level0: {
+    id: "level0",
+    map: MAP_LEVEL0,
+    data: level0Data,
+    name: "Level 0",
+    title: "LEVEL 0",
+    subtitle:
+      "You no-clipped into the Backrooms.<br />Find <strong>3 golden keys</strong>, reach the <strong>EXIT</strong> door, and don't get caught.",
+    startBtn: "Enter Level 0",
+    dossierTypes: ENTITY_TYPES,
+    itemIcon: "🗝️",
+    itemLabel: "key",
+    exitLabel: "exit",
+    objective: (n) =>
+      n < 3 ? `Find ${3 - n} more golden key${3 - n > 1 ? "s" : ""}` : "Reach the EXIT door!",
+    itemToast: (n) => (n < 3 ? `Golden key! ${n} / 3 🗝️` : "All 3 keys! Get to the EXIT door! 🚪"),
+    lockedToast: (n) => `Locked! You need ${3 - n} more golden key${3 - n > 1 ? "s" : ""}. 🔒`,
+    startToast: "Find 3 golden keys. Don't let them catch you…",
+    againToast: "Back into Level 0… find the keys!",
+    winTitle: "YOU ESCAPED",
+    winSub: "The EXIT door closes behind you. The hum fades away… for now.",
+    nextStage: "odyssey",
+    nextLabel: "Next: Stage 2 — Odyssey 9 🚀",
+    lighting: {
+      bg: 0x0b0903, fog: 0.045,
+      ambient: 0xffe9b0, ambientIntensity: 0.32,
+      hemiSky: 0xfff2c4, hemiGround: 0x2a2110, hemiIntensity: 0.35,
+      flash: 0xfff3d0,
+    },
+  },
+  odyssey: {
+    id: "odyssey",
+    map: MAP_ODYSSEY,
+    data: odysseyData,
+    name: "Odyssey 9",
+    title: "ODYSSEY 9",
+    subtitle:
+      "Jupiter, 2011. The ship went silent at <strong>07:30</strong>.<br />Find <strong>3 power cells</strong>, power the <strong>ESCAPE POD</strong> — and don't answer the radio.",
+    startBtn: "Board the Odyssey 9",
+    dossierTypes: KEIS_TYPES,
+    itemIcon: "🔋",
+    itemLabel: "cell",
+    exitLabel: "pod",
+    objective: (n) =>
+      n < 3 ? `Find ${3 - n} more power cell${3 - n > 1 ? "s" : ""}` : "Reach the ESCAPE POD!",
+    itemToast: (n) => (n < 3 ? `Power cell! ${n} / 3 🔋` : "All 3 cells! Get to the ESCAPE POD! 🚀"),
+    lockedToast: (n) => `No power! You need ${3 - n} more power cell${3 - n > 1 ? "s" : ""}. 🔒`,
+    startToast: "Find 3 power cells. If you hear \"keis, keis\" — run…",
+    againToast: "Back aboard the Odyssey 9… find the cells!",
+    winTitle: "YOU ESCAPED",
+    winSub: "The pod launches. Behind you, the Odyssey 9 drifts silent past Callisto…",
+    nextStage: "level0",
+    nextLabel: "Back to Stage 1 — Level 0",
+    lighting: {
+      bg: 0x04060c, fog: 0.04,
+      ambient: 0x9db4cc, ambientIntensity: 0.3,
+      hemiSky: 0xbdd2e8, hemiGround: 0x1c1214, hemiIntensity: 0.32,
+      flash: 0xeaf2ff,
+    },
+  },
+};
+
+let currentStageId = progress.lastStage;
+let starts = STAGES[currentStageId].data.starts;
+let keyObjects = STAGES[currentStageId].data.keyObjects;
+let entities = STAGES[currentStageId].data.entities;
+let panels = STAGES[currentStageId].data.panels;
+let ambientBase = STAGES[currentStageId].lighting.ambientIntensity;
+MAP = STAGES[currentStageId].map;
+level0Data.group.visible = currentStageId === "level0";
+odysseyData.group.visible = currentStageId === "odyssey";
+
+function setStageLighting(stage) {
+  const l = stage.lighting;
+  scene.background.setHex(l.bg);
+  scene.fog.color.setHex(l.bg);
+  scene.fog.density = l.fog;
+  ambient.color.setHex(l.ambient);
+  ambient.intensity = l.ambientIntensity;
+  ambientBase = l.ambientIntensity;
+  hemi.color.setHex(l.hemiSky);
+  hemi.groundColor.setHex(l.hemiGround);
+  hemi.intensity = l.hemiIntensity;
+  flashlight.color.setHex(l.flash);
+}
+setStageLighting(STAGES[currentStageId]);
+
 /* ============================== Game state ============================== */
 const audio = new GameAudio();
+audio.setStage(currentStageId);
 let state = "menu"; // menu | playing | quiz | won
 const player = { x: starts.player.x, z: starts.player.z, yaw: -Math.PI / 2, pitch: 0 };
 let keysCollected = 0;
@@ -445,8 +1061,7 @@ function formatTime(sec) {
 function updateHud() {
   els.keysCount.textContent = `${keysCollected} / 3`;
   els.timer.textContent = formatTime(elapsed);
-  els.objective.textContent =
-    keysCollected < 3 ? `Find ${3 - keysCollected} more golden key${3 - keysCollected > 1 ? "s" : ""}` : "Reach the EXIT door!";
+  els.objective.textContent = STAGES[currentStageId].objective(keysCollected);
   els.wordsCount.textContent = `Words learned: ${progress.mastered.length} / ${WORDS.length}`;
 }
 
@@ -471,6 +1086,37 @@ function resetRun() {
     e.mesh.visible = true;
   }
   updateHud();
+}
+
+// Switch stage: swap the visible world, grid, entities, lighting,
+// HUD and start-screen text, then reset the run.
+function applyStage(stageId) {
+  currentStageId = stageId;
+  const stage = STAGES[stageId];
+  MAP = stage.map;
+  starts = stage.data.starts;
+  keyObjects = stage.data.keyObjects;
+  entities = stage.data.entities;
+  panels = stage.data.panels;
+  level0Data.group.visible = stageId === "level0";
+  odysseyData.group.visible = stageId === "odyssey";
+  setStageLighting(stage);
+  audio.setStage(stageId);
+  progress.lastStage = stageId;
+  saveProgress();
+  document.body.classList.toggle("stage-odyssey", stageId === "odyssey");
+  $("stage-title").textContent = stage.title;
+  $("stage-subtitle").innerHTML = stage.subtitle;
+  $("start-btn").textContent = stage.startBtn;
+  $("dossier").innerHTML = stage.dossierTypes
+    .map((e) => `<div class="dossier-entry"><strong>${e.name}</strong> — ${e.lore}</div>`)
+    .join("");
+  document.querySelectorAll(".stage-btn").forEach((btn) =>
+    btn.classList.toggle("selected", btn.dataset.stage === stageId)
+  );
+  $("keys-icon").textContent = stage.itemIcon;
+  $("keys").title = stageId === "odyssey" ? "Power cells" : "Golden keys";
+  resetRun();
 }
 
 /* ============================== Controls ============================== */
@@ -643,14 +1289,21 @@ function closeQuiz() {
 function winGame() {
   state = "won";
   audio.win();
+  const stage = STAGES[currentStageId];
+  const record = progress.stages[currentStageId];
   progress.wins += 1;
-  if (!progress.bestTime || elapsed < progress.bestTime) {
-    progress.bestTime = Math.round(elapsed);
+  record.wins += 1;
+  if (!record.bestTime || elapsed < record.bestTime) {
+    record.bestTime = Math.round(elapsed);
   }
+  if (currentStageId === "level0") progress.bestTime = record.bestTime;
   saveProgress();
+  $("win-title").textContent = stage.winTitle;
+  $("win-subtitle").textContent = stage.winSub;
+  $("next-btn").textContent = stage.nextLabel;
   $("win-stats").innerHTML =
-    `Time: <strong>${formatTime(elapsed)}</strong>` +
-    (progress.bestTime ? ` &nbsp;•&nbsp; Best: <strong>${formatTime(progress.bestTime)}</strong>` : "") +
+    `${stage.name} time: <strong>${formatTime(elapsed)}</strong>` +
+    (record.bestTime ? ` &nbsp;•&nbsp; Best: <strong>${formatTime(record.bestTime)}</strong>` : "") +
     `<br />Escapes this run: <strong>${escapesThisRun}</strong>` +
     `<br />Words learned: <strong>${progress.mastered.length} / ${WORDS.length}</strong>`;
   els.win.classList.remove("hidden");
@@ -735,6 +1388,14 @@ function updateEntity(e, dt, t) {
     const dot = dist > 0.01 ? (fx * -dx + fz * -dz) / dist : 1;
     const observed = dot > 0.45 && dist < 30; // within ~63° of view centre
     moving = !observed;
+  } else if (e.type.id === "keis") {
+    // Scuttle in bursts, then stop and tilt its key-head, listening.
+    const cycle = e.phaseTimer % 2.6;
+    moving = cycle < 1.7;
+  } else if (e.type.id === "loks") {
+    // Bigger and slower, longer listening pauses.
+    const cycle = e.phaseTimer % 3.4;
+    moving = cycle < 2.5;
   } else if (e.type.id === "bacteria") {
     // Erratic heading jitter.
     e.headingJitter = Math.sin(t * 2.7 + e.spawn.x) * 0.45;
@@ -792,7 +1453,7 @@ function frame() {
     if (panel.kind === "flicker") {
       const on = Math.sin(t * 23 + panel.phase) + Math.sin(t * 7.7 + panel.phase * 2) > -0.4
         && Math.random() > 0.06;
-      panel.mat.color.setHex(on ? 0xfff6cf : 0x4a4226);
+      panel.mat.color.setHex(on ? panel.onColor : panel.offColor);
     }
   }
 
@@ -811,7 +1472,7 @@ function frame() {
     ambient.intensity = 0.05;
   } else {
     els.blackout.style.opacity = "0";
-    ambient.intensity = 0.32;
+    ambient.intensity = ambientBase;
   }
 
   if (state === "playing") {
@@ -856,17 +1517,13 @@ function frame() {
     for (const key of keyObjects) {
       if (key.taken) continue;
       key.mesh.rotation.y = t * 2.2;
-      key.mesh.position.y = 1.3 + Math.sin(t * 2.6 + key.x) * 0.14;
+      key.mesh.position.y = key.baseY + Math.sin(t * 2.6 + key.x) * 0.14;
       if (Math.hypot(player.x - key.x, player.z - key.z) < 1.35) {
         key.taken = true;
         key.mesh.visible = false;
         keysCollected += 1;
         audio.keyPickup();
-        toast(
-          keysCollected < 3
-            ? `Golden key! ${keysCollected} / 3 🗝️`
-            : "All 3 keys! Get to the EXIT door! 🚪"
-        );
+        toast(STAGES[currentStageId].itemToast(keysCollected));
         updateHud();
       }
     }
@@ -877,7 +1534,7 @@ function frame() {
       if (keysCollected >= 3) {
         winGame();
       } else if (toastTimer <= 0) {
-        toast(`Locked! You need ${3 - keysCollected} more golden key${3 - keysCollected > 1 ? "s" : ""}. 🔒`);
+        toast(STAGES[currentStageId].lockedToast(keysCollected));
       }
     }
 
@@ -907,7 +1564,7 @@ function frame() {
 
     // --- Compass toward nearest key, or the exit ---
     let target = null;
-    let label = "key";
+    let label = STAGES[currentStageId].itemLabel;
     for (const key of keyObjects) {
       if (key.taken) continue;
       const d = Math.hypot(key.x - player.x, key.z - player.z);
@@ -915,7 +1572,7 @@ function frame() {
     }
     if (!target) {
       target = { x: starts.exit.x, z: starts.exit.z };
-      label = "exit";
+      label = STAGES[currentStageId].exitLabel;
     }
     const fx = -Math.sin(player.yaw);
     const fz = -Math.cos(player.yaw);
@@ -965,36 +1622,59 @@ function frame() {
 frame();
 
 /* ============================== UI wiring ============================== */
-$("dossier").innerHTML = ENTITY_TYPES.map(
-  (e) => `<div class="dossier-entry"><strong>${e.name}</strong> — ${e.lore}</div>`
-).join("");
-
 function refreshProgressNote() {
   const parts = [];
   if (progress.mastered.length) parts.push(`Words learned: ${progress.mastered.length} / ${WORDS.length}`);
   if (progress.escapes) parts.push(`Escapes: ${progress.escapes}`);
-  if (progress.bestTime) parts.push(`Best escape: ${formatTime(progress.bestTime)}`);
+  for (const id of ["level0", "odyssey"]) {
+    const record = progress.stages[id];
+    if (record.bestTime) parts.push(`${STAGES[id].name} best: ${formatTime(record.bestTime)}`);
+  }
   $("progress-note").textContent = parts.join("  •  ");
 }
-refreshProgressNote();
-updateHud();
 
-$("start-btn").addEventListener("click", () => {
+// Start on the stage he played last; fills in title/dossier/HUD.
+applyStage(currentStageId);
+refreshProgressNote();
+
+document.querySelectorAll(".stage-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    audio.start();
+    applyStage(btn.dataset.stage);
+  });
+});
+
+function beginRun(toastText) {
   audio.start();
   resetRun();
   els.start.classList.add("hidden");
+  els.win.classList.add("hidden");
   els.hud.classList.remove("hidden");
   els.touch.classList.remove("hidden");
   state = "playing";
-  toast("Find 3 golden keys. Don't let them catch you…", 3.4);
+  toast(toastText, 3.4);
+}
+
+$("start-btn").addEventListener("click", () => {
+  beginRun(STAGES[currentStageId].startToast);
 });
 
 $("again-btn").addEventListener("click", () => {
-  audio.start();
-  resetRun();
+  beginRun(STAGES[currentStageId].againToast);
+});
+
+$("next-btn").addEventListener("click", () => {
+  applyStage(STAGES[currentStageId].nextStage);
+  beginRun(STAGES[currentStageId].startToast);
+});
+
+$("menu-btn").addEventListener("click", () => {
+  state = "menu";
   els.win.classList.add("hidden");
-  state = "playing";
-  toast("Back into Level 0… find the keys!", 3);
+  els.hud.classList.add("hidden");
+  els.touch.classList.add("hidden");
+  refreshProgressNote();
+  els.start.classList.remove("hidden");
 });
 
 $("mute-btn").addEventListener("click", (e) => {

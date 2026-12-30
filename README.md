@@ -1,13 +1,15 @@
-# Level 0 — Escape the Backrooms
+# Escape the Backrooms — Level 0 & Odyssey 9
 
-A first-person [Backrooms](https://backrooms.fandom.com/wiki/Level_0) escape game
-built with [three.js](https://threejs.org/), made for a 7-year-old learning
-Vietnamese vocabulary. Plain static files — no build step, no npm.
+A first-person escape game built with [three.js](https://threejs.org/),
+made for a 7-year-old learning Vietnamese vocabulary. Plain static
+files — no build step, no npm. Two stages, picked on the start screen
+(the game remembers the last one played):
 
-## The game
+## Stage 1 — Level 0
 
-You no-clipped into Level 0: dark yellow rooms, humming fluorescent lights,
-and things hunting you in the dark.
+You no-clipped into the [Backrooms](https://backrooms.fandom.com/wiki/Level_0):
+dark yellow rooms, humming fluorescent lights, and things hunting
+you in the dark.
 
 - **Goal:** find **3 golden keys**, then reach the teal **EXIT** door.
 - **The catch:** four Backrooms entities hunt you, each behaving differently:
@@ -15,6 +17,23 @@ and things hunting you in the dark.
   - **The Smiler** — pitch black; only glowing eyes and a grin. It moves in sudden stutter-steps.
   - **The Hound** — fast quadruped that hunts by smell, but must stop to rest.
   - **The Partygoer** — pale yellow with a fixed grin. It only moves when you look away.
+
+## Stage 2 — Odyssey 9 (Jupiter, 2011)
+
+The spaceship *Odyssey 9* went silent near Jupiter's moon Callisto at
+07:30 on 29 August 2011. You are aboard: dark metal corridors, red
+emergency lights, portholes looking out at Jupiter — and something
+came aboard unseen.
+
+- **Goal:** find **3 power cells**, then reach the **ESCAPE POD**.
+- **The catch:** **The Keis** hunt the ship — antique key-shaped
+  creatures with a face on the key and far too many legs. They scuttle
+  in bursts, stop to tilt their key-heads and listen, chant
+  *"keis, keis, keis"* when close, and copy crew voices over the radio
+  (don't answer it). A bigger, older one, **LOKS**, guards the pod.
+- The Jupiter Incident is a **fictional internet story** (a creepypasta
+  about a lost ship's black-box recording) — there was no real
+  Odyssey 9. It is retold here as a game level, with no gore.
 - **When one catches you**, a quiz card appears: a Vietnamese word in a short
   sentence, with four possible meanings. Answer right and you break free —
   the catcher is banished and the others are stunned for a few seconds.
@@ -22,8 +41,8 @@ and things hunting you in the dark.
 - Everything is in **English except the quiz** — the Vietnamese word,
   sentence, choices, and hint are the part to learn.
 - Words are grade-2 (lớp 2) level. Missed and unmastered words come back
-  more often; mastered words, escapes, and best time are saved in the
-  browser (`localStorage`).
+  more often; mastered words, escapes, and best time per stage are saved in
+  the browser (`localStorage`).
 
 Scary atmosphere — flashlight, flickering lights, blackouts, heartbeat that
 speeds up as something nears — but no gore, and every entity is slower
@@ -36,7 +55,9 @@ than the player.
 | iPad / phone | Left-thumb joystick | Drag on the right side of the screen | Push the joystick all the way |
 | Desktop | `WASD` or arrow keys | Drag the mouse | Hold `Shift` |
 
-The compass arrow at the top points to the nearest key (then to the EXIT).
+The compass arrow at the top points to the nearest key/power cell
+(then to the EXIT/escape pod). The ❤️ heart beats faster and louder
+as a hunter gets close.
 The 🔊 button mutes the synthesized soundscape.
 
 ## Run it locally
@@ -87,8 +108,8 @@ but clearly different in meaning, so the child has to actually read.
 ```
 index.html      Page shell, HUD, start/quiz/win screens, three.js import map
 css/style.css   Layout, HUD, touch controls, film grain / vignette overlays
-js/main.js      Maze, rendering, controls, entity AI, quiz flow, progress
-js/entities.js  The four entity models (built from three.js primitives)
+js/main.js      Mazes, both stages, controls, entity AI, quiz flow, progress
+js/entities.js  Entity models — Backrooms four + the Keis (three.js primitives)
 js/words.js     Vietnamese word bank (edit this to add words)
 js/audio.js     Synthesized soundscape (WebAudio, no audio files)
 ```

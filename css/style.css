@@ -427,3 +427,103 @@ html, body {
   filter: drop-shadow(0 0 6px rgba(255, 30, 30, 0.55));
   will-change: transform, opacity;
 }
+
+/* ---------- Stage select ---------- */
+
+.stage-select {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.stage-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1.5px solid rgba(216, 194, 106, 0.35);
+  border-radius: 14px;
+  padding: 12px 8px;
+  color: #e8dfc0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.stage-btn .stage-num {
+  font-size: 11px;
+  letter-spacing: 3px;
+  color: rgba(221, 210, 171, 0.65);
+}
+
+.stage-btn .stage-name {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.stage-btn .stage-desc {
+  font-size: 12.5px;
+  color: rgba(221, 210, 171, 0.8);
+}
+
+.stage-btn.selected {
+  border-color: #ffd75e;
+  background: rgba(216, 194, 106, 0.16);
+  box-shadow: 0 0 18px rgba(255, 190, 40, 0.25);
+}
+
+.stage-btn:active { transform: scale(0.98); }
+
+.win-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.small-btn {
+  background: rgba(0, 0, 0, 0.4);
+  border: 1.5px solid rgba(216, 194, 106, 0.5);
+  color: #f3ecd2;
+  border-radius: 999px;
+  padding: 10px 22px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.small-btn:active { transform: scale(0.97); }
+
+/* Odyssey 9 theme: cold steel and emergency red instead of yellow. */
+body.stage-odyssey .card {
+  background: linear-gradient(180deg, #1a212b, #10141b);
+  border-color: rgba(255, 106, 85, 0.5);
+}
+
+body.stage-odyssey .card h1 {
+  color: #ff8a70;
+  text-shadow: 0 0 22px rgba(255, 74, 56, 0.4);
+}
+
+body.stage-odyssey .stage-btn.selected {
+  border-color: #ff6a55;
+  background: rgba(255, 74, 56, 0.14);
+  box-shadow: 0 0 18px rgba(255, 74, 56, 0.3);
+}
+
+body.stage-odyssey .dossier-entry { border-left-color: #c0392b; }
+body.stage-odyssey .dossier-entry strong { color: #ff8a70; }
+
+body.stage-odyssey .big-btn {
+  background: linear-gradient(180deg, #e86a4a, #b83a22);
+  color: #fff2ec;
+  box-shadow: 0 8px 26px rgba(232, 106, 74, 0.35);
+}
+
+body.stage-odyssey #compass-arrow {
+  color: #7adcff;
+  text-shadow: 0 0 10px rgba(57, 198, 238, 0.85);
+}
