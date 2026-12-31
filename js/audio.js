@@ -35,6 +35,8 @@ export class GameAudio {
     this.master.connect(this.ctx.destination);
     this.#hum();
     this.#drone();
+    this.#wind();
+    this.setStage(this.stage); // apply per-stage ambience levels
     this.unlock();
     this.#loadChant();
   }
@@ -57,6 +59,18 @@ export class GameAudio {
   // radio chirps, hull creaks, and the Keis chanting when near.
   setStage(stageId) {
     this.stage = stageId;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    // Level 922 is a bright white void: no fluorescent hum, just
+    // soft wind moving up the stairwell and a faint low drone.
+    const levels = {
+      level0: { hum: 0.0025, drone: 0.008, wind: 0 },
+      odyssey: { hum: 0.0025, drone: 0.008, wind: 0 },
+      stairs: { hum: 0, drone: 0.003, wind: 0.02 },
+    }[stageId] || { hum: 0.0025, drone: 0.008, wind: 0 };
+    if (this.humGain) this.humGain.gain.linearRampToValueAtTime(levels.hum, t + 0.6);
+    if (this.droneGain) this.droneGain.gain.linearRampToValueAtTime(levels.drone, t + 0.6);
+    if (this.windGain) this.windGain.gain.linearRampToValueAtTime(levels.wind, t + 0.6);
   }
 
   setMuted(muted) {
@@ -69,6 +83,7 @@ export class GameAudio {
     const ctx = this.ctx;
     const gain = ctx.createGain();
     gain.gain.value = 0.0025;
+    this.humGain = gain;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = 900;
@@ -103,6 +118,7 @@ export class GameAudio {
     const ctx = this.ctx;
     const gain = ctx.createGain();
     gain.gain.value = 0.008;
+    this.droneGain = gain;
     for (const freq of [55, 55.7, 110.4]) {
       const osc = ctx.createOscillator();
       osc.type = "sine";
@@ -111,6 +127,39 @@ export class GameAudio {
       osc.start();
     }
     gain.connect(this.master);
+  }
+
+  // Soft wind for the stairwell: looped noise through a slowly
+  // wandering bandpass. Silent unless the stage is "stairs".
+  #wind() {
+    const ctx = this.ctx;
+    const len = ctx.sampleRate * 4;
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      // Pinkish noise so it sounds like air, not static.
+      last = last * 0.98 + (Math.random() * 2 - 1) * 0.02;
+      data[i] = last * 6;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 500;
+    filter.Q.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.07;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 220;
+    lfo.connect(lfoGain).connect(filter.frequency);
+    lfo.start();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    this.windGain = gain;
+    src.connect(filter).connect(gain).connect(this.master);
+    src.start();
   }
 
   #blip({ freq, endFreq, type = "sine", duration = 0.3, gain = 0.1, delay = 0 }) {
@@ -405,7 +454,11 @@ export class GameAudio {
     if (this.ambientTimer <= 0) {
       this.ambientTimer = 4 + Math.random() * 9;
       const roll = Math.random();
-      if (this.stage === "odyssey") {
+      if (this.stage === "stairs") {
+        // Distant echoing clank somewhere far above or below.
+        if (roll < 0.45) this.clank();
+        else if (roll < 0.6) this.drip();
+      } else if (this.stage === "odyssey") {
         if (roll < 0.35) this.radioChirp();
         else if (roll < 0.6) this.clank();
         else if (roll < 0.85) this.creak();

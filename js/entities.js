@@ -279,6 +279,63 @@ export const KEIS_TYPES = [
   },
 ];
 
+
+// --- Insanities: tall pale climbers of the Escherian Stairwell ---
+// Level 922's lore mentions Insanities; these are kept pale and
+// slow-swaying rather than gory — the stairwell is bright.
+function buildInsanity() {
+  const group = new THREE.Group();
+  const pale = new THREE.MeshStandardMaterial({
+    color: 0xd9d5cc, roughness: 0.9, transparent: true, opacity: 0.92,
+  });
+  const shade = new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.95 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.5, 6, 12), pale);
+  body.position.y = 1.45;
+  body.scale.set(0.85, 1, 0.7);
+  const head = new THREE.Group();
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), pale);
+  skull.scale.set(0.82, 1.25, 0.88);
+  const eyePair = eyes(0.11, 0.035, new THREE.MeshBasicMaterial({ color: 0x2c2c30 }));
+  eyePair.position.set(0, 0.08, 0.24);
+  head.add(skull, eyePair);
+  head.position.y = 2.62;
+  head.rotation.z = 0.18; // permanent curious tilt
+  const arms = [];
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group();
+    const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.7, 8), shade);
+    limb.position.y = -0.85;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), pale);
+    hand.position.y = -1.72;
+    hand.scale.set(0.8, 1.5, 0.8);
+    arm.add(limb, hand);
+    arm.position.set(side * 0.36, 2.15, 0);
+    arm.rotation.z = side * 0.1;
+    arms.push(arm);
+    group.add(arm);
+  }
+  group.add(body, head);
+  group.userData = { arms, head, body };
+  return group;
+}
+
+export const STAIRS_TYPES = [
+  {
+    id: "insanity-below",
+    name: "An Insanity (below)",
+    lore: "A tall pale climber coming up the stairs behind you. It never hurries. It never stops for long, either.",
+    speed: 2.6, // pauses regularly; average well below player speed
+    build: buildInsanity,
+  },
+  {
+    id: "insanity-above",
+    name: "An Insanity (above)",
+    lore: "Another pale climber, coming down from the floors that should not exist. Answer its word and it loses your floor.",
+    speed: 2.6,
+    build: buildInsanity,
+  },
+];
+
 // Small idle/movement animation per entity type. `t` is elapsed
 // seconds, `moving` is whether it advanced this frame.
 export function animateEntity(typeId, group, t, moving) {
@@ -310,6 +367,14 @@ export function animateEntity(typeId, group, t, moving) {
     u.head.rotation.z = moving ? Math.sin(t * 6) * 0.05 : Math.sin(t * 1.4) * 0.22;
     const chant = Math.max(0, Math.sin(t * 7));
     u.mouth.scale.set(1, 0.55 + chant * 0.8, 1);
+  } else if (typeId.startsWith("insanity")) {
+    // Slow sway, long arms swinging, head tilting further as it walks.
+    const sway = moving ? Math.sin(t * 3.4) * 0.3 : Math.sin(t * 1.1) * 0.05;
+    u.arms[0].rotation.x = sway;
+    u.arms[1].rotation.x = -sway;
+    u.head.rotation.z = 0.18 + Math.sin(t * (moving ? 2.2 : 0.9)) * 0.14;
+    u.body.position.y = 1.45 + (moving ? Math.abs(Math.sin(t * 3.4)) * 0.05 : Math.sin(t * 1.3) * 0.02);
+    group.rotation.z = Math.sin(t * 1.7) * 0.025;
   } else if (typeId === "partygoer") {
     const sway = moving ? Math.sin(t * 5.2) * 0.35 : Math.sin(t * 1.3) * 0.04;
     u.arms[0].rotation.x = sway;

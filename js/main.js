@@ -1,14 +1,17 @@
-// Escape the Backrooms — two stages:
+// Escape the Backrooms — three stages:
 //   Stage 1 "Level 0": find 3 golden keys, reach the EXIT door.
 //   Stage 2 "Odyssey 9 — Jupiter, 2011": find 3 power cells, power
 //   the escape pod, while the Keis hunt the ship's corridors.
+//   Stage 3 "Level 922 — The Escherian Stairwell": climb the long
+//   bright spiral staircase, collect 3 brass floor tokens, and
+//   leave by the floor that should not be there: 94.
 // A first-person three.js game. When an entity catches you, answer
 // a Vietnamese word quiz to break free. All UI is English except
 // the quiz itself.
 
 import * as THREE from "three";
 import { WORDS } from "./words.js";
-import { ENTITY_TYPES, KEIS_TYPES, animateEntity } from "./entities.js";
+import { ENTITY_TYPES, KEIS_TYPES, STAIRS_TYPES, animateEntity } from "./entities.js";
 import { GameAudio } from "./audio.js";
 
 /* ============================== Mazes ============================== */
@@ -106,6 +109,7 @@ function loadProgress() {
     stages: {
       level0: { wins: 0, bestTime: null },
       odyssey: { wins: 0, bestTime: null },
+      stairs: { wins: 0, bestTime: null },
     },
   };
   try {
@@ -120,10 +124,11 @@ function loadProgress() {
         escapes: parsed.escapes || 0,
         wins: parsed.wins || 0,
         bestTime: parsed.bestTime || null,
-        lastStage: parsed.lastStage === "odyssey" ? "odyssey" : "level0",
+        lastStage: ["odyssey", "stairs"].includes(parsed.lastStage) ? parsed.lastStage : "level0",
         stages: {
           level0: { wins: 0, bestTime: null, ...(parsed.stages?.level0 || {}) },
           odyssey: { wins: 0, bestTime: null, ...(parsed.stages?.odyssey || {}) },
+          stairs: { wins: 0, bestTime: null, ...(parsed.stages?.stairs || {}) },
         },
       };
       // Old saves only had top-level wins/bestTime — those were Level 0.
@@ -920,6 +925,271 @@ function buildOdyssey() {
   return { group, starts, keyObjects, entities, panels };
 }
 
+/* ---------- Stage 3: Level 922 — The Escherian Stairwell ---------- */
+// An endless brutalist spiral staircase in a bright white void.
+// Floors are numbered; after 99 the signs give up and show ∞.
+// The way out is the floor that should not be there: 94, at the top
+// of a long climb (~14 revolutions, a few minutes with quizzes).
+// Movement here is one-dimensional: `s` is arc length along the
+// helix centreline, `rOff` a small sideways shift within the steps.
+const STAIR = { R: 7, width: 3.2, revH: 3.2, revs: 14 };
+const STAIR_REV_LEN = 2 * Math.PI * STAIR.R;
+const STAIR_TOTAL_S = STAIR_REV_LEN * STAIR.revs;
+const STAIR_TOTAL_H = STAIR.revH * STAIR.revs;
+
+function helixPoint(s, rOff = 0) {
+  const theta = s / STAIR.R;
+  const r = STAIR.R + rOff;
+  return {
+    x: r * Math.cos(theta),
+    y: (s / STAIR_REV_LEN) * STAIR.revH,
+    z: r * Math.sin(theta),
+    theta,
+  };
+}
+
+// Facing direction (camera yaw) for climbing at arc length s.
+const helixYaw = (s) => Math.PI - s / STAIR.R;
+
+function buildStairs() {
+  const group = new THREE.Group();
+
+  const concreteTex = makeTexture(256, (g, sz) => {
+    g.fillStyle = "#cfccc2";
+    g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 5000; i++) {
+      g.fillStyle = Math.random() < 0.5 ? "rgba(150,146,134,0.35)" : "rgba(232,229,218,0.4)";
+      g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2);
+    }
+    g.strokeStyle = "rgba(120,116,104,0.55)";
+    g.lineWidth = 3;
+    g.strokeRect(0, 0, sz, sz);
+    g.beginPath();
+    g.moveTo(0, sz / 2);
+    g.lineTo(sz, sz / 2);
+    g.stroke();
+  });
+  concreteTex.repeat.set(10, 3);
+  const concrete = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95 });
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0xbdb9ac, roughness: 0.95 });
+  const paleMetal = new THREE.MeshStandardMaterial({
+    color: 0x9aa0a4, metalness: 0.7, roughness: 0.4,
+  });
+
+  // Outer cylindrical wall, seen from inside.
+  const wall = new THREE.Mesh(
+    new THREE.CylinderGeometry(STAIR.R + STAIR.width / 2 + 0.25, STAIR.R + STAIR.width / 2 + 0.25, STAIR_TOTAL_H + 14, 48, 1, true),
+    new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, side: THREE.BackSide })
+  );
+  wall.position.y = STAIR_TOTAL_H / 2;
+  group.add(wall);
+
+  // Bright white-void openings in the outer wall, one per revolution.
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (let rev = 0; rev < STAIR.revs; rev++) {
+    const s = (rev + 0.55) * STAIR_REV_LEN;
+    const p = helixPoint(s, STAIR.width / 2 + 0.18);
+    const opening = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.7), glowMat);
+    opening.position.set(p.x, p.y + 1.55, p.z);
+    opening.rotation.y = -Math.PI / 2 - p.theta;
+    group.add(opening);
+  }
+
+  // Steps: one InstancedMesh for the whole climb.
+  const stepsPerRev = 36;
+  const stepCount = stepsPerRev * STAIR.revs;
+  const stepGeo = new THREE.BoxGeometry(STAIR.width, 0.18, STAIR_REV_LEN / stepsPerRev + 0.12);
+  const steps = new THREE.InstancedMesh(stepGeo, stepMat, stepCount);
+  const m4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const one = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < stepCount; i++) {
+    const s = ((i + 0.5) / stepsPerRev) * STAIR_REV_LEN;
+    const p = helixPoint(s);
+    euler.set(0, -p.theta, 0);
+    quat.setFromEuler(euler);
+    m4.compose(new THREE.Vector3(p.x, p.y - 0.09, p.z), quat, one);
+    steps.setMatrixAt(i, m4);
+  }
+  group.add(steps);
+
+  // Bottom floor disc and the top landing.
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(STAIR.R + STAIR.width / 2 + 0.25, 40), concrete);
+  bottom.rotation.x = -Math.PI / 2;
+  bottom.position.y = -0.02;
+  group.add(bottom);
+  const topP = helixPoint(STAIR_TOTAL_S);
+  const landing = new THREE.Mesh(new THREE.BoxGeometry(STAIR.width + 1.2, 0.24, 4.6), stepMat);
+  {
+    const ahead = helixPoint(STAIR_TOTAL_S + 1.6);
+    landing.position.set(ahead.x, STAIR_TOTAL_H - 0.12, ahead.z);
+    landing.rotation.y = -topP.theta;
+  }
+  group.add(landing);
+
+  // Inner railing: instanced posts + a tube following the helix.
+  const postCount = STAIR.revs * 18;
+  const posts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.035, 0.035, 1.05, 8), paleMetal, postCount
+  );
+  for (let i = 0; i < postCount; i++) {
+    const s = (i / postCount) * STAIR_TOTAL_S;
+    const p = helixPoint(s, -STAIR.width / 2 + 0.12);
+    m4.compose(new THREE.Vector3(p.x, p.y + 0.52, p.z), new THREE.Quaternion(), one);
+    posts.setMatrixAt(i, m4);
+  }
+  group.add(posts);
+  const railPoints = [];
+  for (let i = 0; i <= STAIR.revs * 36; i++) {
+    const s = (i / (STAIR.revs * 36)) * STAIR_TOTAL_S;
+    const p = helixPoint(s, -STAIR.width / 2 + 0.12);
+    railPoints.push(new THREE.Vector3(p.x, p.y + 1.05, p.z));
+  }
+  const rail = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPoints), STAIR.revs * 36, 0.045, 8),
+    paleMetal
+  );
+  group.add(rail);
+
+  // Floor-number signs on the outer wall. The numbers climb, then
+  // give up: after 99 there is only ∞, until the impossible 94.
+  const floorSigns = ["0", "7", "19", "34", "52", "71", "88", "99", "∞", "∞", "∞", "∞", "∞", "∞"];
+  const signPlane = (text, w, h, fontPx, fg = "#33302a", bg = "#e6e2d4") => {
+    const tex = makeTexture(256, (g, sz) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, sz, sz);
+      g.strokeStyle = "rgba(90,86,74,0.8)";
+      g.lineWidth = 8;
+      g.strokeRect(8, 8, sz - 16, sz - 16);
+      g.font = `bold ${fontPx}px Arial`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = fg;
+      const lines = text.split("\n");
+      lines.forEach((line, i) =>
+        g.fillText(line, sz / 2, sz / 2 + (i - (lines.length - 1) / 2) * fontPx * 1.15)
+      );
+    });
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    return new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+  };
+  floorSigns.forEach((label, rev) => {
+    const s = rev * STAIR_REV_LEN + 4;
+    const p = helixPoint(s, STAIR.width / 2 + 0.16);
+    const sign = signPlane(label, 1.5, 1.5, label === "∞" ? 150 : 120);
+    sign.position.set(p.x, p.y + 1.85, p.z);
+    sign.rotation.y = -Math.PI / 2 - p.theta;
+    group.add(sign);
+  });
+  // Lore scrawls, sparse.
+  const scrawls = [
+    { rev: 1, text: "IT ONLY\nGOES UP" },
+    { rev: 5, text: "don't count\nthe steps" },
+    { rev: 9, text: "94?" },
+    { rev: 12, text: "the signs\nare lying" },
+  ];
+  for (const { rev, text } of scrawls) {
+    const s = (rev + 0.3) * STAIR_REV_LEN;
+    const p = helixPoint(s, STAIR.width / 2 + 0.16);
+    const sign = signPlane(text, 1.9, 1.2, 44, "rgba(60,56,48,0.9)", "#d8d3c2");
+    sign.position.set(p.x, p.y + 1.7, p.z);
+    sign.rotation.y = -Math.PI / 2 - p.theta;
+    group.add(sign);
+  }
+
+  // Brass floor tokens at spread revolutions; touching one opens
+  // the word quiz, exactly like keys and power cells.
+  const tokenS = [3.5, 7.5, 11.5].map((rev) => rev * STAIR_REV_LEN);
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xc9a24a, metalness: 0.85, roughness: 0.3,
+    emissive: 0x5a4200, emissiveIntensity: 0.7,
+  });
+  const keyObjects = tokenS.map((s) => {
+    const p = helixPoint(s);
+    const mesh = new THREE.Group();
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.09, 24), brass);
+    coin.rotation.x = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 10, 28), brass);
+    const glow = new THREE.PointLight(0xffd27a, 6, 8, 1.6);
+    mesh.add(coin, rim, glow);
+    mesh.position.set(p.x, p.y + 1.25, p.z);
+    group.add(mesh);
+    return { mesh, x: p.x, y: p.y, z: p.z, s, taken: false, baseY: p.y + 1.25 };
+  });
+
+  // Exit door on the final landing, under the impossible 94 sign.
+  const exitS = STAIR_TOTAL_S + 1.2;
+  const exitP = helixPoint(exitS, STAIR.width / 2 - 0.4);
+  const exitGroup = new THREE.Group();
+  {
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 3.0, 0.25),
+      new THREE.MeshStandardMaterial({ color: 0x6b675c, roughness: 0.8 })
+    );
+    frame.position.y = 1.5;
+    const door = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 2.7, 0.14),
+      new THREE.MeshStandardMaterial({
+        color: 0xf2ead2, roughness: 0.5,
+        emissive: 0x8a7a4a, emissiveIntensity: 0.55,
+      })
+    );
+    door.position.set(0, 1.35, 0.08);
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 })
+    );
+    knob.position.set(0.58, 1.3, 0.2);
+    const sign94 = signPlane("94", 1.3, 0.85, 130, "#7a5c00", "#fff6da");
+    sign94.position.set(0, 3.35, 0.16);
+    const exitLight = new THREE.PointLight(0xffe9b0, 10, 11, 1.5);
+    exitLight.position.set(0, 2.4, 1.4);
+    exitGroup.add(frame, door, knob, sign94, exitLight);
+    exitGroup.position.set(exitP.x, STAIR_TOTAL_H, exitP.z);
+    // Face back down the stairs, toward the arriving climber.
+    exitGroup.rotation.y = Math.atan2(
+      helixPoint(STAIR_TOTAL_S - 4).x - exitP.x,
+      helixPoint(STAIR_TOTAL_S - 4).z - exitP.z
+    );
+    group.add(exitGroup);
+  }
+
+  const playerStartS = 10;
+  const playerP = helixPoint(playerStartS);
+  const starts = {
+    player: { x: playerP.x, y: playerP.y, z: playerP.z, s: playerStartS, yaw: helixYaw(playerStartS) },
+    keys: tokenS.map((s) => ({ s })),
+    exit: { x: exitP.x, y: STAIR_TOTAL_H, z: exitP.z, s: STAIR_TOTAL_S },
+  };
+
+  // Two Insanities: one climbs up behind, one comes down from above.
+  const spawnS = [0, 5 * STAIR_REV_LEN];
+  const entities = STAIRS_TYPES.map((type, i) => {
+    const mesh = type.build();
+    group.add(mesh);
+    const p = helixPoint(spawnS[i]);
+    mesh.position.set(p.x, p.y, p.z);
+    return {
+      type,
+      mesh,
+      pos: { x: p.x, z: p.z },
+      spawn: { x: p.x, z: p.z },
+      s: spawnS[i],
+      spawnS: spawnS[i],
+      stunTimer: 0,
+      banishTimer: 0,
+      phaseTimer: Math.random() * 2,
+      headingJitter: 0,
+    };
+  });
+
+  return { group, starts, keyObjects, entities, panels: [] };
+}
+
 /* ============================== Stages ============================== */
 // Build both stages up front; only one group is visible at a time.
 // MAP must point at a stage's grid while its builder runs (wall
@@ -930,6 +1200,8 @@ scene.add(level0Data.group);
 MAP = MAP_ODYSSEY;
 const odysseyData = buildOdyssey();
 scene.add(odysseyData.group);
+const stairsData = buildStairs();
+scene.add(stairsData.group);
 
 const STAGES = {
   level0: {
@@ -983,13 +1255,43 @@ const STAGES = {
     againToast: "Back aboard the Odyssey 9… find the cells!",
     winTitle: "YOU ESCAPED",
     winSub: "The pod launches. Behind you, the Odyssey 9 drifts silent past Callisto…",
-    nextStage: "level0",
-    nextLabel: "Back to Stage 1 — Level 0",
+    nextStage: "stairs",
+    nextLabel: "Next: Stage 3 — Level 922 🌀",
     lighting: {
       bg: 0x1a2436, fog: 0.016,
       ambient: 0x9db4cc, ambientIntensity: 0.85,
       hemiSky: 0xbdd2e8, hemiGround: 0x4a3a3e, hemiIntensity: 0.8,
       flash: 0xeaf2ff,
+    },
+  },
+  stairs: {
+    id: "stairs",
+    map: MAP_LEVEL0, // unused: stairs movement is helix-based
+    data: stairsData,
+    name: "Level 922",
+    title: "LEVEL 922",
+    subtitle:
+      "The Escherian Stairwell: a spiral staircase in a white void, and it is <strong>long</strong>.<br />Climb, take <strong>3 brass floor tokens</strong> — answer a word for each — and leave by floor <strong>94</strong>.",
+    startBtn: "Start climbing",
+    dossierTypes: STAIRS_TYPES,
+    itemIcon: "🪙",
+    itemLabel: "token",
+    exitLabel: "94",
+    objective: (n) =>
+      n < 3 ? `Climb! Find ${3 - n} more floor token${3 - n > 1 ? "s" : ""}` : "Reach floor 94!",
+    itemToast: (n) => (n < 3 ? `Floor token! ${n} / 3 🪙` : "All 3 tokens! Climb to floor 94! 🌀"),
+    lockedToast: (n) => `Floor 94 will not open. You need ${3 - n} more token${3 - n > 1 ? "s" : ""}. 🔒`,
+    startToast: "Climb. W / joystick up goes up the stairs…",
+    againToast: "Back to floor 0… climb again!",
+    winTitle: "YOU ESCAPED",
+    winSub: "Floor 94 — the floor that should not exist — lets you out into the light.",
+    nextStage: "level0",
+    nextLabel: "Back to Stage 1 — Level 0",
+    lighting: {
+      bg: 0xe9e5d8, fog: 0.011,
+      ambient: 0xffffff, ambientIntensity: 1.15,
+      hemiSky: 0xffffff, hemiGround: 0xcfc9b8, hemiIntensity: 1.0,
+      flash: 0xfff6e0, flashIntensity: 10, // bright already; torch only a fill
     },
   },
 };
@@ -1000,9 +1302,11 @@ let keyObjects = STAGES[currentStageId].data.keyObjects;
 let entities = STAGES[currentStageId].data.entities;
 let panels = STAGES[currentStageId].data.panels;
 let ambientBase = STAGES[currentStageId].lighting.ambientIntensity;
+let flashBase = 75;
 MAP = STAGES[currentStageId].map;
 level0Data.group.visible = currentStageId === "level0";
 odysseyData.group.visible = currentStageId === "odyssey";
+stairsData.group.visible = currentStageId === "stairs";
 
 function setStageLighting(stage) {
   const l = stage.lighting;
@@ -1016,6 +1320,7 @@ function setStageLighting(stage) {
   hemi.groundColor.setHex(l.hemiGround);
   hemi.intensity = l.hemiIntensity;
   flashlight.color.setHex(l.flash);
+  flashBase = l.flashIntensity ?? 75;
 }
 setStageLighting(STAGES[currentStageId]);
 
@@ -1023,7 +1328,11 @@ setStageLighting(STAGES[currentStageId]);
 const audio = new GameAudio();
 audio.setStage(currentStageId);
 let state = "menu"; // menu | playing | quiz | won
-const player = { x: starts.player.x, z: starts.player.z, yaw: -Math.PI / 2, pitch: 0 };
+const player = {
+  x: starts.player.x, y: starts.player.y || 0, z: starts.player.z,
+  s: starts.player.s || 0, rOff: 0, // stairs-only helix position
+  yaw: starts.player.yaw ?? -Math.PI / 2, pitch: 0,
+};
 let keysCollected = 0;
 let stepAcc = 0; // distance since last footstep sound
 let heartPhase = 0;
@@ -1069,8 +1378,11 @@ function updateHud() {
 
 function resetRun() {
   player.x = starts.player.x;
+  player.y = starts.player.y || 0;
   player.z = starts.player.z;
-  player.yaw = -Math.PI / 2;
+  player.s = starts.player.s || 0;
+  player.rOff = 0;
+  player.yaw = starts.player.yaw ?? -Math.PI / 2;
   player.pitch = 0;
   keysCollected = 0;
   elapsed = 0;
@@ -1083,6 +1395,10 @@ function resetRun() {
   for (const e of entities) {
     e.pos.x = e.spawn.x;
     e.pos.z = e.spawn.z;
+    if (e.spawnS !== undefined) {
+      e.s = e.spawnS;
+      placeStairsEntity(e);
+    }
     e.stunTimer = 0;
     e.banishTimer = 0;
     e.mesh.visible = true;
@@ -1102,11 +1418,13 @@ function applyStage(stageId) {
   panels = stage.data.panels;
   level0Data.group.visible = stageId === "level0";
   odysseyData.group.visible = stageId === "odyssey";
+  stairsData.group.visible = stageId === "stairs";
   setStageLighting(stage);
   audio.setStage(stageId);
   progress.lastStage = stageId;
   saveProgress();
   document.body.classList.toggle("stage-odyssey", stageId === "odyssey");
+  document.body.classList.toggle("stage-stairs", stageId === "stairs");
   $("stage-title").textContent = stage.title;
   $("stage-subtitle").innerHTML = stage.subtitle;
   $("start-btn").textContent = stage.startBtn;
@@ -1117,7 +1435,8 @@ function applyStage(stageId) {
     btn.classList.toggle("selected", btn.dataset.stage === stageId)
   );
   $("keys-icon").textContent = stage.itemIcon;
-  $("keys").title = stageId === "odyssey" ? "Power cells" : "Golden keys";
+  $("keys").title =
+    stageId === "odyssey" ? "Power cells" : stageId === "stairs" ? "Brass floor tokens" : "Golden keys";
   resetRun();
 }
 
@@ -1226,7 +1545,11 @@ function openQuiz(entity, key = null) {
   } else {
     const stage = STAGES[currentStageId];
     $("quiz-title").textContent =
-      currentStageId === "level0" ? "A golden key! 🗝️" : "A power cell! 🔋";
+      currentStageId === "level0"
+        ? "A golden key! 🗝️"
+        : currentStageId === "stairs"
+          ? "A brass floor token! 🪙"
+          : "A power cell! 🔋";
     $("quiz-lore").textContent =
       `Answer the word to take the ${stage.itemLabel}. Wrong answers just try again — no monster gets you here.`;
   }
@@ -1283,7 +1606,9 @@ function answerQuiz(btn, choiceIdx) {
       ? "You broke free! Run!"
       : currentStageId === "level0"
         ? "The key is yours! 🗝️"
-        : "The power cell is yours! 🔋";
+        : currentStageId === "stairs"
+          ? "The token is yours! 🪙"
+          : "The power cell is yours! 🔋";
     setTimeout(closeQuiz, 850);
   } else {
     btn.classList.add("wrong");
@@ -1314,6 +1639,16 @@ function closeQuiz() {
     for (const e of entities) e.stunTimer = Math.max(e.stunTimer, 5);
   } else {
     // Banish the catcher far away; stun the rest so he can escape.
+    if (currentStageId === "stairs") {
+      // Far along the helix, on the side it came from if possible.
+      const dir = quizEntity.s <= player.s ? -1 : 1;
+      let target = THREE.MathUtils.clamp(player.s + dir * 130, 0, STAIR_TOTAL_S);
+      if (Math.abs(target - player.s) < 45) {
+        target = THREE.MathUtils.clamp(player.s - dir * 130, 0, STAIR_TOTAL_S);
+      }
+      quizEntity.s = target;
+      placeStairsEntity(quizEntity);
+    }
     quizEntity.banishTimer = 12;
     quizEntity.mesh.visible = false;
     for (const e of entities) {
@@ -1471,6 +1806,145 @@ function updateEntity(e, dt, t) {
   return dist;
 }
 
+/* ============================== Stairs loop ============================== */
+// Place a stairs entity's mesh on the helix, facing its travel
+// direction (toward the player along s).
+function placeStairsEntity(e) {
+  const p = helixPoint(e.s);
+  e.pos.x = p.x;
+  e.pos.z = p.z;
+  e.mesh.position.set(p.x, p.y, p.z);
+  const ahead = helixPoint(e.s + (player.s >= e.s ? 2 : -2));
+  e.mesh.rotation.y = Math.atan2(ahead.x - p.x, ahead.z - p.z);
+}
+
+function syncPlayerStairs() {
+  const p = helixPoint(player.s, player.rOff);
+  player.x = p.x;
+  player.y = p.y;
+  player.z = p.z;
+}
+
+// Stage 3 frame update: movement is along the helix. W / joystick-up
+// always climbs, S descends, A/D shift sideways within the steps.
+// Returns the nearest Insanity distance along s for heart/danger/audio.
+function updateStairs(dt, t) {
+  let moveX = 0;
+  let moveZ = 0;
+  if (keysDown.has("KeyW") || keysDown.has("ArrowUp")) moveZ -= 1;
+  if (keysDown.has("KeyS") || keysDown.has("ArrowDown")) moveZ += 1;
+  if (keysDown.has("KeyA") || keysDown.has("ArrowLeft")) moveX -= 1;
+  if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) moveX += 1;
+  if (joy.active) {
+    moveX += joy.x;
+    moveZ += joy.y;
+  }
+  const climb = -moveZ; // W / joystick-up = up the stairs
+  if (Math.abs(climb) > 0.08 || Math.abs(moveX) > 0.08) {
+    const running =
+      keysDown.has("ShiftLeft") || keysDown.has("ShiftRight") ||
+      Math.hypot(moveX, moveZ) > 0.92;
+    const speed = (running ? 5.6 : 4.0) * Math.min(1, Math.abs(climb));
+    player.s = THREE.MathUtils.clamp(player.s + climb * speed * dt, 0, STAIR_TOTAL_S);
+    player.rOff = THREE.MathUtils.clamp(
+      player.rOff + moveX * 2.2 * dt, -STAIR.width / 2 + 0.45, STAIR.width / 2 - 0.45
+    );
+    stepAcc += Math.abs(climb) * speed * dt;
+    if (stepAcc >= (running ? 2.7 : 2.1)) {
+      stepAcc = 0;
+      audio.footstep(running);
+    }
+  }
+  syncPlayerStairs();
+
+  // --- Tokens ---
+  for (const key of keyObjects) {
+    if (key.taken) continue;
+    key.mesh.rotation.y = t * 2.2;
+    key.mesh.position.y = key.baseY + Math.sin(t * 2.6 + key.s) * 0.14;
+    if (Math.abs(player.s - key.s) < 1.35 && state === "playing") {
+      openQuiz(null, key);
+    }
+  }
+
+  // --- Exit: floor 94 at the top ---
+  if (player.s > STAIR_TOTAL_S - 1.7 && state === "playing") {
+    if (keysCollected >= 3) {
+      winGame();
+    } else if (toastTimer <= 0) {
+      toast(STAGES[currentStageId].lockedToast(keysCollected));
+    }
+  }
+
+  // --- Insanities: hunt along s, slower than the player, with pauses ---
+  let nearest = Infinity;
+  for (const e of entities) {
+    if (e.banishTimer > 0) {
+      e.banishTimer -= dt;
+      if (e.banishTimer <= 0) e.mesh.visible = true; // reappears where banished to
+      continue;
+    }
+    const dist = Math.abs(player.s - e.s);
+    nearest = Math.min(nearest, dist);
+    if (e.stunTimer > 0) {
+      e.stunTimer -= dt;
+      placeStairsEntity(e);
+      animateEntity(e.type.id, e.mesh, t, false);
+      continue;
+    }
+    e.phaseTimer += dt;
+    const moving = e.phaseTimer % 4 < 3; // climb 3s, sway 1s
+    if (moving && dist > 0.05 && state === "playing") {
+      const dir = Math.sign(player.s - e.s);
+      e.s = THREE.MathUtils.clamp(e.s + dir * e.type.speed * dt, 0, STAIR_TOTAL_S);
+    }
+    placeStairsEntity(e);
+    animateEntity(e.type.id, e.mesh, t, moving);
+    if (Math.abs(player.s - e.s) < 1.25 && graceTimer <= 0 && state === "playing") {
+      openQuiz(e);
+    }
+  }
+
+  // --- Compass toward next token, or floor 94 ---
+  let target = null;
+  let label = STAGES[currentStageId].itemLabel;
+  for (const key of keyObjects) {
+    if (key.taken) continue;
+    target = { x: key.x, z: key.z };
+    break; // tokens are in climbing order
+  }
+  if (!target) {
+    target = { x: starts.exit.x, z: starts.exit.z };
+    label = STAGES[currentStageId].exitLabel;
+  }
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const tx = target.x - player.x;
+  const tz = target.z - player.z;
+  const tLen = Math.hypot(tx, tz) || 1;
+  const dot = (fx * tx + fz * tz) / tLen;
+  const crossY = fz * tx - fx * tz;
+  const signed = Math.atan2(-crossY / tLen, dot);
+  els.compassArrow.style.transform = `rotate(${(signed * 180) / Math.PI - 90}deg)`;
+  els.compassLabel.textContent = label;
+
+  return nearest;
+}
+
+// Heart icon + danger vignette from the nearest hunter distance.
+function updateHeartDanger(nearest, dt, t) {
+  const closeness = nearest < 20 ? 1 - Math.max(0, nearest) / 20 : 0;
+  const bpm = 55 + closeness * 105; // calm 55 -> panicked 160
+  heartPhase += (dt * bpm) / 60;
+  const pulse = Math.pow(Math.max(0, Math.sin(heartPhase * Math.PI * 2)), 3);
+  const scale = 1 + closeness * 0.25 + pulse * (0.18 + closeness * 0.4);
+  els.heart.style.transform = `scale(${scale.toFixed(3)})`;
+  els.heart.style.opacity = String(0.35 + closeness * 0.65);
+  els.danger.style.opacity = String(
+    nearest < 13 ? Math.min(0.9, (1 - nearest / 13) * (0.75 + Math.sin(t * 6) * 0.25)) : 0
+  );
+}
+
 /* ============================== Main loop ============================== */
 const clock = new THREE.Clock();
 let hudClock = 0;
@@ -1499,8 +1973,8 @@ function frame() {
     }
   }
 
-  // Random blackouts while playing.
-  if (state === "playing") {
+  // Random blackouts while playing (never in the bright stairwell).
+  if (state === "playing" && currentStageId !== "stairs") {
     blackoutTimer -= dt;
     if (blackoutTimer <= 0) {
       blackoutLeft = 0.5 + Math.random() * 0.9;
@@ -1525,6 +1999,16 @@ function frame() {
       if (toastTimer <= 0) els.toast.classList.add("hidden");
     }
 
+    if (currentStageId === "stairs") {
+      const nearest = updateStairs(dt, t);
+      audio.update(dt, nearest);
+      updateHeartDanger(nearest, dt, t);
+      hudClock += dt;
+      if (hudClock > 0.25) {
+        hudClock = 0;
+        els.timer.textContent = formatTime(elapsed);
+      }
+    } else {
     // --- Player movement ---
     let moveX = 0;
     let moveZ = 0;
@@ -1587,19 +2071,7 @@ function frame() {
       }
     }
     audio.update(dt, nearest);
-    // Heart icon: beats faster, bigger and brighter as the nearest mob closes in.
-    {
-      const closeness = nearest < 20 ? 1 - Math.max(0, nearest) / 20 : 0;
-      const bpm = 55 + closeness * 105; // calm 55 -> panicked 160
-      heartPhase += (dt * bpm) / 60;
-      const pulse = Math.pow(Math.max(0, Math.sin(heartPhase * Math.PI * 2)), 3);
-      const scale = 1 + closeness * 0.25 + pulse * (0.18 + closeness * 0.4);
-      els.heart.style.transform = `scale(${scale.toFixed(3)})`;
-      els.heart.style.opacity = String(0.35 + closeness * 0.65);
-    }
-    els.danger.style.opacity = String(
-      nearest < 13 ? Math.min(0.9, (1 - nearest / 13) * (0.75 + Math.sin(t * 6) * 0.25)) : 0
-    );
+    updateHeartDanger(nearest, dt, t);
 
     // --- Compass toward nearest key, or the exit ---
     let target = null;
@@ -1629,10 +2101,12 @@ function frame() {
       hudClock = 0;
       els.timer.textContent = formatTime(elapsed);
     }
+    }
   } else {
     // Idle animation behind menus.
     for (const e of entities) {
-      e.mesh.position.set(e.pos.x, 0, e.pos.z);
+      if (currentStageId === "stairs") placeStairsEntity(e);
+      else e.mesh.position.set(e.pos.x, 0, e.pos.z);
       animateEntity(e.type.id, e.mesh, t, false);
     }
     for (const key of keyObjects) {
@@ -1643,7 +2117,7 @@ function frame() {
 
   // Camera + flashlight follow the player (gentle head-bob while playing).
   const bob = state === "playing" ? Math.sin(t * 7) * 0.035 : 0;
-  camera.position.set(player.x, 1.62 + bob, player.z);
+  camera.position.set(player.x, player.y + 1.62 + bob, player.z);
   camera.rotation.order = "YXZ";
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
@@ -1654,7 +2128,7 @@ function frame() {
   // Flashlight flickers faintly, worse during blackouts.
   flashlight.intensity = blackoutLeft > 0
     ? 45 + Math.random() * 15
-    : 75 + Math.sin(t * 31) * 2.5;
+    : flashBase + Math.sin(t * 31) * (flashBase * 0.04);
 
   renderer.render(scene, camera);
 }
@@ -1665,7 +2139,7 @@ function refreshProgressNote() {
   const parts = [];
   if (progress.mastered.length) parts.push(`Words learned: ${progress.mastered.length} / ${WORDS.length}`);
   if (progress.escapes) parts.push(`Escapes: ${progress.escapes}`);
-  for (const id of ["level0", "odyssey"]) {
+  for (const id of ["level0", "odyssey", "stairs"]) {
     const record = progress.stages[id];
     if (record.bestTime) parts.push(`${STAGES[id].name} best: ${formatTime(record.bestTime)}`);
   }

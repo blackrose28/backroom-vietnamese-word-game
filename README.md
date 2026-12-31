@@ -1,8 +1,8 @@
-# Escape the Backrooms — Level 0 & Odyssey 9
+# Escape the Backrooms — Level 0, Odyssey 9 & Level 922
 
 A first-person escape game built with [three.js](https://threejs.org/),
 made for a 7-year-old learning Vietnamese vocabulary. Plain static
-files — no build step, no npm. Two stages, picked on the start screen
+files — no build step, no npm. Three stages, picked on the start screen
 (the game remembers the last one played):
 
 ## Stage 1 — Level 0
@@ -34,6 +34,23 @@ came aboard unseen.
 - The Jupiter Incident is a **fictional internet story** (a creepypasta
   about a lost ship's black-box recording) — there was no real
   Odyssey 9. It is retold here as a game level, with no gore.
+## Stage 3 — Level 922, The Escherian Stairwell
+
+A long spiral staircase in a bright white void, from
+[Level 922](https://backrooms.fandom.com/wiki/Level_922) lore: the
+floors are numbered, after 99 the signs show ∞, and the way out is
+the floor that should not be there — **94**. This stage is bright
+on purpose.
+
+- **Goal:** climb ~14 revolutions, collect **3 brass floor tokens**
+  (answer a word to take each), then leave by the **floor 94** door.
+- **Controls on the stairs:** `W` / joystick-up always climbs,
+  `S` descends, `A`/`D` shift sideways within the steps. You cannot
+  fall off.
+- **The catch:** two pale **Insanities** climb the stairs — one up
+  behind you, one down from above. Slower than you, with pauses;
+  answer right and the catcher loses your floor.
+
 - **When one catches you**, a quiz card appears: a Vietnamese word in a short
   sentence, with four possible meanings. Answer right and you break free —
   the catcher is banished and the others are stunned for a few seconds.
@@ -55,8 +72,8 @@ than the player.
 | iPad / phone | Left-thumb joystick | Drag on the right side of the screen | Push the joystick all the way |
 | Desktop | `WASD` or arrow keys | Drag the mouse | Hold `Shift` |
 
-The compass arrow at the top points to the nearest key/power cell
-(then to the EXIT/escape pod). The ❤️ heart beats faster and louder
+The compass arrow at the top points to the nearest key/power cell/token
+(then to the EXIT/escape pod/floor 94). The ❤️ heart beats faster and louder
 as a hunter gets close.
 The 🔊 button mutes the synthesized soundscape.
 
@@ -108,8 +125,8 @@ but clearly different in meaning, so the child has to actually read.
 ```
 index.html      Page shell, HUD, start/quiz/win screens, three.js import map
 css/style.css   Layout, HUD, touch controls, film grain / vignette overlays
-js/main.js      Mazes, both stages, controls, entity AI, quiz flow, progress
-js/entities.js  Entity models — Backrooms four + the Keis (three.js primitives)
+js/main.js      Mazes, all three stages, controls, entity AI, quiz flow, progress
+js/entities.js  Entity models — Backrooms four + the Keis + Insanities (three.js primitives)
 js/words.js     Vietnamese word bank (edit this to add words)
 js/audio.js     Synthesized soundscape (WebAudio, no audio files)
 ```
