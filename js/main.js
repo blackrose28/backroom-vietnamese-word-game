@@ -939,7 +939,7 @@ const STAGES = {
     name: "Level 0",
     title: "LEVEL 0",
     subtitle:
-      "You no-clipped into the Backrooms.<br />Find <strong>3 golden keys</strong>, reach the <strong>EXIT</strong> door, and don't get caught.",
+      "You no-clipped into the Backrooms.<br />Find <strong>3 golden keys</strong> — answer a word to take each one — reach the <strong>EXIT</strong> door, and don't get caught.",
     startBtn: "Enter Level 0",
     dossierTypes: ENTITY_TYPES,
     itemIcon: "🗝️",
@@ -969,7 +969,7 @@ const STAGES = {
     name: "Odyssey 9",
     title: "ODYSSEY 9",
     subtitle:
-      "Jupiter, 2011. The ship went silent at <strong>07:30</strong>.<br />Find <strong>3 power cells</strong>, power the <strong>ESCAPE POD</strong> — and don't answer the radio.",
+      "Jupiter, 2011. The ship went silent at <strong>07:30</strong>.<br />Find <strong>3 power cells</strong> — answer a word to take each one — power the <strong>ESCAPE POD</strong>, and don't answer the radio.",
     startBtn: "Board the Odyssey 9",
     dossierTypes: KEIS_TYPES,
     itemIcon: "🔋",
@@ -1033,6 +1033,7 @@ let blackoutTimer = 14 + Math.random() * 14;
 let blackoutLeft = 0;
 let lastWord = null;
 let quizEntity = null;
+let quizKey = null; // set when the quiz guards a key / power cell
 let quizWord = null;
 let quizWrongOnce = false;
 let escapesThisRun = 0;
@@ -1209,16 +1210,26 @@ function pickWord() {
   return scored[0].w;
 }
 
-function openQuiz(entity) {
+function openQuiz(entity, key = null) {
   state = "quiz";
   quizEntity = entity;
+  quizKey = key;
   quizWord = pickWord();
   lastWord = quizWord;
   quizWrongOnce = false;
-  audio.stinger();
+  if (entity) audio.stinger();
+  else audio.keyPickup();
 
-  $("quiz-title").textContent = `${entity.type.name} caught you!`;
-  $("quiz-lore").textContent = entity.type.lore;
+  if (entity) {
+    $("quiz-title").textContent = `${entity.type.name} caught you!`;
+    $("quiz-lore").textContent = entity.type.lore;
+  } else {
+    const stage = STAGES[currentStageId];
+    $("quiz-title").textContent =
+      currentStageId === "level0" ? "A golden key! 🗝️" : "A power cell! 🔋";
+    $("quiz-lore").textContent =
+      `Answer the word to take the ${stage.itemLabel}. Wrong answers just try again — no monster gets you here.`;
+  }
   $("quiz-word").textContent = quizWord.word;
   // Highlight the word inside the sentence.
   const sentenceEl = $("quiz-sentence");
@@ -1263,10 +1274,16 @@ function answerQuiz(btn, choiceIdx) {
         progress.mastered.push(quizWord.word);
       }
     }
-    progress.escapes += 1;
-    escapesThisRun += 1;
+    if (quizEntity) {
+      progress.escapes += 1;
+      escapesThisRun += 1;
+    }
     saveProgress();
-    $("quiz-feedback").textContent = "You broke free! Run!";
+    $("quiz-feedback").textContent = quizEntity
+      ? "You broke free! Run!"
+      : currentStageId === "level0"
+        ? "The key is yours! 🗝️"
+        : "The power cell is yours! 🔋";
     setTimeout(closeQuiz, 850);
   } else {
     btn.classList.add("wrong");
@@ -1285,17 +1302,29 @@ function answerQuiz(btn, choiceIdx) {
 
 function closeQuiz() {
   els.quiz.classList.add("hidden");
-  // Banish the catcher far away; stun the rest so he can escape.
-  quizEntity.banishTimer = 12;
-  quizEntity.mesh.visible = false;
-  for (const e of entities) {
-    if (e !== quizEntity) e.stunTimer = Math.max(e.stunTimer, 5);
+  if (quizKey) {
+    // Correct answer earns the key / power cell.
+    quizKey.taken = true;
+    quizKey.mesh.visible = false;
+    keysCollected += 1;
+    audio.keyPickup();
+    toast(STAGES[currentStageId].itemToast(keysCollected));
+    quizKey = null;
+    // Brief stun + grace so nothing catches him mid-celebration.
+    for (const e of entities) e.stunTimer = Math.max(e.stunTimer, 5);
+  } else {
+    // Banish the catcher far away; stun the rest so he can escape.
+    quizEntity.banishTimer = 12;
+    quizEntity.mesh.visible = false;
+    for (const e of entities) {
+      if (e !== quizEntity) e.stunTimer = Math.max(e.stunTimer, 5);
+    }
+    toast("You broke free! Run! 🏃");
   }
   graceTimer = 5;
   quizEntity = null;
   state = "playing";
   updateHud();
-  toast("You broke free! Run! 🏃");
 }
 
 /* ============================== Win ============================== */
@@ -1531,13 +1560,10 @@ function frame() {
       if (key.taken) continue;
       key.mesh.rotation.y = t * 2.2;
       key.mesh.position.y = key.baseY + Math.sin(t * 2.6 + key.x) * 0.14;
-      if (Math.hypot(player.x - key.x, player.z - key.z) < 1.35) {
-        key.taken = true;
-        key.mesh.visible = false;
-        keysCollected += 1;
-        audio.keyPickup();
-        toast(STAGES[currentStageId].itemToast(keysCollected));
-        updateHud();
+      if (Math.hypot(player.x - key.x, player.z - key.z) < 1.35 && state === "playing") {
+        // Touching a key / power cell opens a word quiz;
+        // a correct answer collects it.
+        openQuiz(null, key);
       }
     }
 
