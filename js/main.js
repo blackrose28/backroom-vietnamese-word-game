@@ -956,9 +956,9 @@ const STAGES = {
     nextStage: "odyssey",
     nextLabel: "Next: Stage 2 — Odyssey 9 🚀",
     lighting: {
-      bg: 0x0b0903, fog: 0.045,
-      ambient: 0xffe9b0, ambientIntensity: 0.32,
-      hemiSky: 0xfff2c4, hemiGround: 0x2a2110, hemiIntensity: 0.35,
+      bg: 0x3a2f14, fog: 0.018,
+      ambient: 0xffe9b0, ambientIntensity: 0.9,
+      hemiSky: 0xfff2c4, hemiGround: 0x6b5a30, hemiIntensity: 0.85,
       flash: 0xfff3d0,
     },
   },
@@ -986,9 +986,9 @@ const STAGES = {
     nextStage: "level0",
     nextLabel: "Back to Stage 1 — Level 0",
     lighting: {
-      bg: 0x04060c, fog: 0.04,
-      ambient: 0x9db4cc, ambientIntensity: 0.3,
-      hemiSky: 0xbdd2e8, hemiGround: 0x1c1214, hemiIntensity: 0.32,
+      bg: 0x1a2436, fog: 0.016,
+      ambient: 0x9db4cc, ambientIntensity: 0.85,
+      hemiSky: 0xbdd2e8, hemiGround: 0x4a3a3e, hemiIntensity: 0.8,
       flash: 0xeaf2ff,
     },
   },
@@ -1481,8 +1481,8 @@ function frame() {
   }
   if (blackoutLeft > 0) {
     blackoutLeft -= dt;
-    els.blackout.style.opacity = "0.88";
-    ambient.intensity = 0.05;
+    els.blackout.style.opacity = "0.35";
+    ambient.intensity = ambientBase * 0.55;
   } else {
     els.blackout.style.opacity = "0";
     ambient.intensity = ambientBase;
@@ -1627,8 +1627,8 @@ function frame() {
   flashlight.target.position.copy(camera.position).add(lookDir.multiplyScalar(10));
   // Flashlight flickers faintly, worse during blackouts.
   flashlight.intensity = blackoutLeft > 0
-    ? 26 + Math.random() * 22
-    : 58 + Math.sin(t * 31) * 2.5;
+    ? 45 + Math.random() * 15
+    : 75 + Math.sin(t * 31) * 2.5;
 
   renderer.render(scene, camera);
 }
