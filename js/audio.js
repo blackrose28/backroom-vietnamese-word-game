@@ -421,7 +421,7 @@ export class GameAudio {
       this.chantTimer -= dt;
       const closeness = 1 - Math.max(0, nearestDistance) / 16;
       if (this.chantTimer <= 0) {
-        this.chantTimer = 3.6 - closeness * 1.6; // 3.6s far -> 2.0s near (clip is 1.85s)
+        this.chantTimer = 6.2 - closeness * 1.5; // 6.2s far -> 4.7s near (clip is 4.5s)
         this.keisChant(0.35 + closeness * 0.85);
       }
     } else {
