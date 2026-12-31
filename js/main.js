@@ -101,7 +101,7 @@ const progress = loadProgress();
 
 function loadProgress() {
   const fresh = {
-    mastered: [], misses: {}, escapes: 0, wins: 0, bestTime: null,
+    mastered: [], misses: {}, hits: {}, escapes: 0, wins: 0, bestTime: null,
     lastStage: "level0",
     stages: {
       level0: { wins: 0, bestTime: null },
@@ -116,6 +116,7 @@ function loadProgress() {
         ...fresh,
         mastered: Array.isArray(parsed.mastered) ? parsed.mastered : [],
         misses: parsed.misses && typeof parsed.misses === "object" ? parsed.misses : {},
+        hits: parsed.hits && typeof parsed.hits === "object" ? parsed.hits : {},
         escapes: parsed.escapes || 0,
         wins: parsed.wins || 0,
         bestTime: parsed.bestTime || null,
@@ -1189,15 +1190,21 @@ joystick.addEventListener("pointercancel", endJoy);
 
 /* ============================== Quiz ============================== */
 function pickWord() {
-  // Missed and unmastered words come first; mastered words rotate last.
-  const scored = WORDS.map((w) => ({
-    w,
-    score:
-      (progress.mastered.includes(w.word) ? 0 : 100) +
-      (progress.misses[w.word] || 0) * 25 +
-      Math.random() * 20 -
-      (w === lastWord ? 60 : 0),
-  }));
+  // Missed words come first, then unseen, then words with one
+  // first-try hit (they need a second to count as learned).
+  // Mastered words rotate last; their old misses no longer count,
+  // so a once-hard word cannot starve the rest of the bank.
+  const scored = WORDS.map((w) => {
+    const mastered = progress.mastered.includes(w.word);
+    const oneHit = !mastered && (progress.hits[w.word] || 0) >= 1;
+    return {
+      w,
+      score:
+        (mastered ? 0 : oneHit ? 60 : 100 + Math.min(progress.misses[w.word] || 0, 3) * 25) +
+        Math.random() * 20 -
+        (w === lastWord ? 60 : 0),
+    };
+  });
   scored.sort((a, b) => b.score - a.score);
   return scored[0].w;
 }
@@ -1249,7 +1256,12 @@ function answerQuiz(btn, choiceIdx) {
     btn.classList.add("right");
     audio.correct();
     if (!quizWrongOnce && !progress.mastered.includes(quizWord.word)) {
-      progress.mastered.push(quizWord.word);
+      // Two first-try hits on separate catches count as learned,
+      // so one lucky guess (1 in 4) does not mark a word done.
+      progress.hits[quizWord.word] = (progress.hits[quizWord.word] || 0) + 1;
+      if (progress.hits[quizWord.word] >= 2) {
+        progress.mastered.push(quizWord.word);
+      }
     }
     progress.escapes += 1;
     escapesThisRun += 1;
@@ -1261,6 +1273,7 @@ function answerQuiz(btn, choiceIdx) {
     btn.disabled = true;
     quizWrongOnce = true;
     progress.misses[quizWord.word] = (progress.misses[quizWord.word] || 0) + 1;
+    progress.hits[quizWord.word] = 0; // a first-try miss undoes a lucky hit
     saveProgress();
     audio.wrong();
     const hint = $("quiz-hint");
