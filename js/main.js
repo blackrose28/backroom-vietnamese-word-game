@@ -1840,12 +1840,20 @@ function updateStairs(dt, t) {
     moveZ += joy.y;
   }
   const climb = -moveZ; // W / joystick-up = up the stairs
+  // Turn the camera with the spiral as he climbs, keeping whatever
+  // look offset he dragged to (looking back stays looking back).
+  // Without this his view stays fixed in world space: a quarter
+  // revolution in (~3s of walking) he faces the wall, half a
+  // revolution in he faces back down the stairs, and following
+  // the climb takes ~1,500px of look-drag per revolution.
+  const lookOffset = player.yaw - helixYaw(player.s);
   if (Math.abs(climb) > 0.08 || Math.abs(moveX) > 0.08) {
     const running =
       keysDown.has("ShiftLeft") || keysDown.has("ShiftRight") ||
       Math.hypot(moveX, moveZ) > 0.92;
     const speed = (running ? 5.6 : 4.0) * Math.min(1, Math.abs(climb));
     player.s = THREE.MathUtils.clamp(player.s + climb * speed * dt, 0, STAIR_TOTAL_S);
+    player.yaw = helixYaw(player.s) + lookOffset;
     player.rOff = THREE.MathUtils.clamp(
       player.rOff + moveX * 2.2 * dt, -STAIR.width / 2 + 0.45, STAIR.width / 2 - 0.45
     );
@@ -1906,17 +1914,22 @@ function updateStairs(dt, t) {
   }
 
   // --- Compass toward next token, or floor 94 ---
-  let target = null;
+  // Point along the stairs, not across the void: a token several
+  // revolutions above can sit at any compass bearing in x/z, but
+  // the way to it is always up (or down) the helix from here.
+  let targetS = null;
   let label = STAGES[currentStageId].itemLabel;
   for (const key of keyObjects) {
     if (key.taken) continue;
-    target = { x: key.x, z: key.z };
+    targetS = key.s;
     break; // tokens are in climbing order
   }
-  if (!target) {
-    target = { x: starts.exit.x, z: starts.exit.z };
+  if (targetS === null) {
+    targetS = STAIR_TOTAL_S;
     label = STAGES[currentStageId].exitLabel;
   }
+  const targetDir = Math.sign(targetS - player.s) || 1;
+  const target = helixPoint(player.s + targetDir * 1.2, player.rOff);
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   const tx = target.x - player.x;
