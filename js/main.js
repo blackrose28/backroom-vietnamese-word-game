@@ -1345,6 +1345,7 @@ let quizEntity = null;
 let quizKey = null; // set when the quiz guards a key / power cell
 let quizWord = null;
 let quizWrongOnce = false;
+let quizAnswered = false; // locks the choices once the right answer lands
 let escapesThisRun = 0;
 
 const $ = (id) => document.getElementById(id);
@@ -1536,6 +1537,7 @@ function openQuiz(entity, key = null) {
   quizWord = pickWord();
   lastWord = quizWord;
   quizWrongOnce = false;
+  quizAnswered = false;
   if (entity) audio.stinger();
   else audio.keyPickup();
 
@@ -1585,8 +1587,14 @@ function openQuiz(entity, key = null) {
 }
 
 function answerQuiz(btn, choiceIdx) {
-  if (state !== "quiz") return;
+  if (state !== "quiz" || quizAnswered) return;
   if (choiceIdx === quizWord.answer) {
+    // Lock every choice for the 850ms celebration: a double-tap on
+    // the right answer must not count as the second first-try hit
+    // (that would mark the word learned from one quiz), double-count
+    // an escape, or schedule closeQuiz twice.
+    quizAnswered = true;
+    document.querySelectorAll(".choice-btn").forEach((b) => (b.disabled = true));
     btn.classList.add("right");
     audio.correct();
     if (!quizWrongOnce && !progress.mastered.includes(quizWord.word)) {
@@ -1626,6 +1634,7 @@ function answerQuiz(btn, choiceIdx) {
 }
 
 function closeQuiz() {
+  if (state !== "quiz") return; // idempotent: a stray second call is a no-op
   els.quiz.classList.add("hidden");
   if (quizKey) {
     // Correct answer earns the key / power cell.
